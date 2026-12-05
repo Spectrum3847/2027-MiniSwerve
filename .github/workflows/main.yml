@@ -1,8 +1,8 @@
 name: CI
 
-# Runs only on pull requests into main (before a merge) and by hand. Every push is checked
-# locally first by tools/check.sh (the pre-push hook), so CI is the last check, not the first.
 on:
+  push:
+    branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
