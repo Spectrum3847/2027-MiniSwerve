@@ -8,16 +8,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Sticky faults on the steer motors and CANcoders, as one bit mask per device. A live fault read at
- * 10 Hz misses anything shorter than a sample; a sticky fault latches it. Cleared at boot, so a set
- * bit means "happened since boot" (if the boot clear failed, since before boot).
- *
- * <p>Bits are {@link #STEER_BITS} and {@link #ENCODER_BITS}: index i is bit i. They answer why a
- * steer motor stops trusting its CANcoder: the data went missing or bad, the CANcoder reset or
- * browned out, or the motor itself did.
+ * Sticky faults on the steer motors and CANcoders, one bit mask per device (index i is bit i of
+ * {@link #STEER_BITS} / {@link #ENCODER_BITS}). Sticky so a fault shorter than the 10 Hz read is
+ * not missed. Cleared at boot, so a set bit means "happened since boot".
  */
 final class SwerveStickyFaults {
-    /** Steer TalonFX sticky faults, bit 0 first. */
     static final String[] STEER_BITS = {
         "RemoteSensorDataInvalid",
         "RemoteSensorReset",
@@ -28,7 +23,6 @@ final class SwerveStickyFaults {
         "BridgeBrownout",
     };
 
-    /** CANcoder sticky faults, bit 0 first. */
     static final String[] ENCODER_BITS = {
         "BadMagnet", "BootDuringEnable", "Undervoltage", "Hardware",
     };
@@ -67,7 +61,6 @@ final class SwerveStickyFaults {
         }
     }
 
-    /** Every signal, to read and rate-set with the other slow signals. */
     List<BaseStatusSignal> signals() {
         List<BaseStatusSignal> all = new ArrayList<>();
         for (int i = 0; i < steer.length; i++) {
@@ -77,7 +70,7 @@ final class SwerveStickyFaults {
         return all;
     }
 
-    /** Clears every sticky fault. Blocking: boot only. Returns the first failure, or OK. */
+    /** Blocking: boot only. Returns the first failure, or OK. */
     StatusCode clear() {
         StatusCode code = StatusCode.OK;
         for (int i = 0; i < steer.length; i++) {
@@ -88,7 +81,6 @@ final class SwerveStickyFaults {
         return code;
     }
 
-    /** Writes each device's mask from the last refresh (no allocation). */
     void read(long[] steerOut, long[] encoderOut) {
         for (int i = 0; i < steer.length; i++) {
             steerOut[i] = mask(steerSignals[i]);

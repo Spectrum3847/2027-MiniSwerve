@@ -1,11 +1,8 @@
-"""Fits the battery model (open-circuit voltage and resistance) from real match logs.
+"""Fits battery V = Voc - R * I (R includes wiring and breaker) to enabled samples of real logs.
 
     python tools/battery_fit.py <log.wpilog> [<log.wpilog> ...]
 
-A battery under load reads V = Voc - R * I. Each log's enabled samples of battery voltage and total
-current (BatteryLogger) are fit to that line; R is the battery's internal resistance plus wiring
-and breaker, the number SwervePhysicsSim's battery uses. Prints each log's fit and the median.
-Needs /RealOutputs/BatteryLogger/BatteryVoltage and /RealOutputs/BatteryLogger/Current.
+Needs /RealOutputs/BatteryLogger/BatteryVoltage and Current. Prints each fit and the median.
 """
 
 import statistics

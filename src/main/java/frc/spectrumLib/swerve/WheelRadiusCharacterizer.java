@@ -1,12 +1,8 @@
 package frc.spectrumLib.swerve;
 
 /**
- * Measures the real wheel radius by spinning in place: the gyro says how far the robot turned, each
- * wheel's travel says how far it rolled, and on a circle of the drive-base radius those must agree.
- * The same method as team 6328's routine; the analysis of other teams' code ranks wheel radius the
- * most important characterization, because it scales every odometry distance.
- *
- * <p>radius = configured radius * (gyro turn * drive-base radius) / mean wheel travel.
+ * Measures the real wheel radius by spinning in place: gyro turn times drive-base radius must equal
+ * wheel travel. radius = configured radius * (gyro turn * drive-base radius) / mean wheel travel.
  *
  * <p>Main thread; reads only logged samples, so it reruns in replay.
  */
@@ -33,7 +29,6 @@ public final class WheelRadiusCharacterizer {
         startDistance = new double[n];
     }
 
-    /** Starts a measurement from this sample. */
     public void start(SwerveSample s) {
         System.arraycopy(s.distance, 0, startDistance, 0, n);
         lastYaw = s.yaw;
@@ -43,9 +38,7 @@ public final class WheelRadiusCharacterizer {
     }
 
     /**
-     * Adds a sample and updates the estimate.
-     *
-     * @param configuredRadius the wheel radius the samples' distances were computed with (m)
+     * @param configuredRadius the wheel radius the samples' distances used (m)
      */
     public void update(SwerveSample s, double configuredRadius) {
         if (!started) {
@@ -70,7 +63,7 @@ public final class WheelRadiusCharacterizer {
         return estimate;
     }
 
-    /** Total gyro turn since start (rad). */
+    /** Gyro turn since start (rad). */
     public double turned() {
         return turned;
     }

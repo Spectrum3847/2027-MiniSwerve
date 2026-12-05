@@ -63,7 +63,7 @@ class SettingStoreTest {
                 .anyMatch(p -> p.level() == level && p.text().contains(text));
     }
 
-    // ── Precedence ──────────────────────────────────────────────────────────
+    // ==== Precedence ====
 
     @Test
     void defaultWhenNoFiles() {
@@ -130,7 +130,7 @@ class SettingStoreTest {
         assertEquals("hi", cams.string("s", "").get());
     }
 
-    // ── Bad files and values ────────────────────────────────────────────────
+    // ==== Bad files and values ====
 
     @Test
     void badDeployFileFallsBackToDefaultWithAnError() throws IOException {
@@ -276,7 +276,7 @@ class SettingStoreTest {
         assertEquals(0.0, a.get());
     }
 
-    // ── Live ────────────────────────────────────────────────────────────────
+    // ==== Live ====
 
     /** A transport whose dashboard values the test sets. */
     private static final class FakeTransport implements SettingTransport {
@@ -397,7 +397,7 @@ class SettingStoreTest {
         assertEquals(3, i.get());
     }
 
-    // ── Save ────────────────────────────────────────────────────────────────
+    // ==== Save ====
 
     @Test
     void saveWritesOnlyChangedValuesAndReloadsAsLocal() throws IOException {
@@ -557,7 +557,7 @@ class SettingStoreTest {
         assertEquals(null, store.prepareSave("now"));
     }
 
-    // ── Robot folder and hardware stamps ────────────────────────────────────
+    // ==== Robot folder and hardware stamps ====
 
     private static final double[] THIS_ROBOT = {0.1, 0.2, 0.3, 0.4};
     private static final double[] SAVING = {0.15, 0.2, 0.3, 0.4};
@@ -701,8 +701,6 @@ class SettingStoreTest {
         assertFalse(saved.has("x"), "the other robot's undeclared keys are not carried over");
         assertTrue(saved.has(HardwareStamp.KEY));
     }
-
-    // ── Files saved before the folder was per robot ─────────────────────────
 
     private Path legacyFile() {
         return local.resolve("cams.json");

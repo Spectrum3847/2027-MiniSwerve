@@ -17,22 +17,18 @@ import java.util.function.LongConsumer;
 import org.wpilib.system.RobotController;
 
 /**
- * Our swerve on plain Phoenix 6 Pro devices (no CTRE swerve API). Each module's control runs on the
- * motors at 1 kHz: steer with PositionTorqueCurrentFOC on the fused CANcoder, drive with
- * VelocityTorqueCurrentFOC. The 250 Hz thread only sends setpoints and reads latency-compensated
- * signals.
+ * Our swerve on plain Phoenix 6 Pro devices (no CTRE swerve API). Module control runs on the motors
+ * at 1 kHz; the 250 Hz thread only sends setpoints and reads latency-compensated signals.
  *
- * <p>The desktop sim normally uses SpectrumSim's {@code SwerveIOSim} (TalonFX models, repeatable).
- * This IO also runs in sim on Phoenix's own simulator, to check that path and SpectrumSim's models
- * against CTRE's: SpectrumSim reaches the devices through {@link #simDevices} and paces the reads
- * with {@link #setSimPacer}.
+ * <p>The desktop sim normally uses SpectrumSim's {@code SwerveIOSim}. This IO also runs in sim on
+ * Phoenix's own simulator, to check SpectrumSim's models against CTRE's: SpectrumSim reaches the
+ * devices through {@link #simDevices} and paces the reads with {@link #setSimPacer}.
  *
- * <p>Device configs are in {@link SwervePhoenixConfigs}; reboot detection and endless config
- * retries in {@code PhoenixDeviceSet}; sticky faults in {@link SwerveStickyFaults}; firmware
- * versions in {@link SwerveFirmware}.
+ * <p>Configs are in {@link SwervePhoenixConfigs}; reboot detection and config retries in {@code
+ * PhoenixDeviceSet}; sticky faults in {@link SwerveStickyFaults}; firmware in {@link
+ * SwerveFirmware}.
  *
- * <p>Over 400 lines: it is the one place that holds every swerve device and signal. Further jobs go
- * in their own class, as configs, neutral mode and sticky faults do.
+ * <p>Over 400 lines: the one place that holds every swerve device and signal.
  *
  * <p>Index: constructor | {@link #waitForSample} | {@link #setModules} | {@link
  * #retryFailedConfigs} | {@link #setBrake} | {@link #updateHealth}
@@ -57,17 +53,14 @@ public final class SwerveIOPhoenix implements SwerveIO {
 
     private final double metersPerWheelRotation;
 
-    /** Desktop sim only: waits out the rest of a period after a read, from its start (ns). */
+    // Desktop sim only: waits out the rest of a period, given the read's start (ns).
     private volatile LongConsumer simPacer;
 
     private final SwerveRequests requests;
     private final double[] measuredSteerRps;
 
-    /**
-     * Logged only, never waited on: per module the drive torque current, drive voltage and steer
-     * torque current, then the Pigeon's accelerometer x, y, z. Off the bus when diagnosticSignalHz
-     * is 0.
-     */
+    // Logged only, never waited on: per module drive torque current, drive voltage and steer
+    // torque current, then the Pigeon's accelerometer x, y, z.
     private final BaseStatusSignal[] diagnostic;
 
     private static final int DIAGNOSTIC_PER_MODULE = 3;
@@ -85,7 +78,6 @@ public final class SwerveIOPhoenix implements SwerveIO {
                 }
             };
 
-    /** Keeps every device configured for the match: reboots noticed, configs retried. */
     private final Pigeon2Configuration pigeonConfig;
 
     private final boolean timesync;
@@ -100,7 +92,7 @@ public final class SwerveIOPhoenix implements SwerveIO {
 
     private final SimFaults faults;
 
-    /** Device names (as in PhoenixDeviceSet), built once: no strings per cycle. */
+    // Device names as in PhoenixDeviceSet, built once: no strings per cycle.
     private final String[] driveName;
 
     private final String[] steerName;
@@ -113,7 +105,7 @@ public final class SwerveIOPhoenix implements SwerveIO {
     private final int pigeonIndex;
 
     /**
-     * Builds and configures every device. Blocking (config applies): call during robot init only.
+     * Blocking (config applies): robot init only.
      *
      * @param faults simulated device faults (sim only; null on the robot)
      */
@@ -123,8 +115,7 @@ public final class SwerveIOPhoenix implements SwerveIO {
         devices.setSimFaults(faults);
         n = cfg.modules();
         CANBus bus = new CANBus(cfg.canBus());
-        // CANivore (CAN FD) with Pro: Phoenix timesync lines up every device's frames and applies
-        // setpoints at the same instant. SystemCore's own bus does not support it.
+        // CANivore with Pro only; SystemCore's own bus does not support timesync.
         timesync = bus.isNetworkFD() && cfg.allowTimesync();
         requests = new SwerveRequests(cfg, faults);
         requests.setTimesync(timesync);
@@ -200,8 +191,8 @@ public final class SwerveIOPhoenix implements SwerveIO {
                             steer[i].getSupplyVoltage(),
                             encoder[i].getMagnetHealth()));
         }
-        // Tilt for the 3D pose: the quaternion, as Pigeon2.getRotation3d reads it, so the frame is
-        // WPILib's by construction (no Euler sign conventions to get wrong).
+        // Tilt from the quaternion, as Pigeon2.getRotation3d reads it: WPILib's frame, no Euler
+        // sign conventions.
         slowList.addAll(
                 List.of(
                         pigeon.getQuatW(),
@@ -215,8 +206,7 @@ public final class SwerveIOPhoenix implements SwerveIO {
         fastList.add(yaw);
         fastList.add(yawRate);
         fast = fastList.toArray(new BaseStatusSignal[0]);
-        // One group per device (drive, steer per module, then the Pigeon), so a silent device
-        // stops pacing the thread without slowing the others.
+        // One group per device (drive, steer per module, then the Pigeon).
         int[][] groups = new int[2 * n + 1][];
         for (int i = 0; i < n; i++) {
             groups[2 * i] = new int[] {4 * i, 4 * i + 1};
@@ -234,7 +224,7 @@ public final class SwerveIOPhoenix implements SwerveIO {
         diagnostic[DIAGNOSTIC_PER_MODULE * n] = pigeon.getAccelerationX();
         diagnostic[DIAGNOSTIC_PER_MODULE * n + 1] = pigeon.getAccelerationY();
         diagnostic[DIAGNOSTIC_PER_MODULE * n + 2] = pigeon.getAccelerationZ();
-        // Before the signal setup below turns the version frames off.
+        // Before the signal setup turns the version frames off.
         driveFirmware = new String[n];
         steerFirmware = new String[n];
         encoderFirmware = new String[n];
@@ -258,11 +248,11 @@ public final class SwerveIOPhoenix implements SwerveIO {
                                 encoder,
                                 pigeon));
         devices.configureAtBoot();
-        // Old faults (from any earlier run) would hide what happens now.
+        // Old faults would hide what happens now.
         stickyClear = sticky.clear().getName();
     }
 
-    /** The Phoenix devices, for a desktop sim to move (never used on the robot). */
+    /** For a desktop sim to move; never used on the robot. */
     public record SimDevices(
             TalonFX[] drive, TalonFX[] steer, CANcoder[] encoder, Pigeon2 pigeon) {}
 
@@ -270,27 +260,19 @@ public final class SwerveIOPhoenix implements SwerveIO {
         return new SimDevices(drive, steer, encoder, pigeon);
     }
 
-    /**
-     * Desktop sim on Phoenix's simulator: read signals without waiting for new frames, then let
-     * {@code pacer} wait out the period (given the read's start, ns). Null on the robot.
-     */
+    /** Desktop sim: read without waiting, then {@code pacer} waits out the period. Null: robot. */
     public void setSimPacer(LongConsumer pacer) {
         simPacer = pacer;
     }
 
-    /**
-     * Slow signals per module: stator and supply current for both motors, 2 temps, drive voltage, 3
-     * faults, steer voltage, CANcoder magnet health.
-     */
+    // Slow signals per module, in the order added to slowList.
     private static final int SLOW_PER_MODULE = 12;
 
-    /** Applies a drive's whole config with the neutral mode wanted now. */
     private com.ctre.phoenix6.StatusCode applyDriveConfig(int i) {
         boolean brake = driveNeutral.wantedBrake();
         return driveNeutral.applyFull(i, SwervePhoenixConfigs.drive(cfg, i, brake), brake);
     }
 
-    /** Applies a steer's whole config with the neutral mode wanted now. */
     private com.ctre.phoenix6.StatusCode applySteerConfig(int i) {
         boolean brake = steerNeutral.wantedBrake();
         return steerNeutral.applyFull(i, SwervePhoenixConfigs.steer(cfg, i, brake), brake);
@@ -301,8 +283,7 @@ public final class SwerveIOPhoenix implements SwerveIO {
         boolean good;
         LongConsumer pacer = simPacer;
         if (pacer != null) {
-            // Desktop: the physics runs on its own thread; read what Phoenix's simulator reports,
-            // then wait out the rest of the period.
+            // Desktop: physics runs on its own thread; read what the simulator reports.
             long start = System.nanoTime();
             good = BaseStatusSignal.refreshAll(fast).isOK();
             pacer.accept(start);
@@ -310,10 +291,8 @@ public final class SwerveIOPhoenix implements SwerveIO {
             good = paced.waitForSample(2.0 / cfg.signalHz());
         }
         out.allGood = good;
-        // Capture time: the mean over fresh signals of their own timestamps (system receive time on
-        // a
-        // plain bus, the synchronized CANivore time with timesync), not when we got around to
-        // reading them. Both are on Phoenix's clock (Utils.getCurrentTimeSeconds).
+        // Capture time: mean of the fresh signals' own timestamps (receive time, or CANivore time
+        // with timesync), on Phoenix's clock.
         double sum = 0;
         int count = 0;
         for (BaseStatusSignal sig : fast) {
@@ -325,16 +304,13 @@ public final class SwerveIOPhoenix implements SwerveIO {
         }
         double phoenixNow = Utils.getCurrentTimeSeconds();
         double phoenixTime = count > 0 ? sum / count : phoenixNow;
-        // On the robot's clock (RobotController.getMonotonicTime, the camera frames' clock):
-        // Phoenix
-        // keeps its own, so shift by the two clocks' offset read back to back now. The sample is a
-        // logged input, so replay uses the shifted time as recorded.
+        // Shift to the robot's clock (the camera frames' clock) by the offset read back to back.
         out.timestamp = phoenixTime + (RobotController.getMonotonicTime() * 1e-9 - phoenixNow);
         out.gyroOk = yaw.getStatus().isOK() && yawRate.getStatus().isOK();
         double couple = cfg.coupleRatio() / cfg.driveRatio();
         for (int i = 0; i < n; i++) {
             if (faults != null && (unheard(driveName[i]) || unheard(steerName[i]))) {
-                // Sim: no frames from this module, so its readings freeze, as on the robot.
+                // Sim: no frames, so readings freeze as on the robot.
                 out.moduleOk[i] = false;
                 continue;
             }
@@ -360,7 +336,7 @@ public final class SwerveIOPhoenix implements SwerveIO {
         out.yaw = Math.toRadians(BaseStatusSignal.getLatencyCompensatedValueAsDouble(yaw, yawRate));
         out.angularVelocityZWorld = Math.toRadians(yawRate.getValueAsDouble());
         if (cfg.diagnosticSignalHz() > 0) {
-            // Takes what has arrived, without waiting: these are for the log only.
+            // Log only: take what has arrived, no waiting.
             BaseStatusSignal.refreshAll(diagnostic);
             for (int i = 0; i < n; i++) {
                 int b = DIAGNOSTIC_PER_MODULE * i;
@@ -427,7 +403,7 @@ public final class SwerveIOPhoenix implements SwerveIO {
             h.steerSupplyCurrent[i] = slow[b + 3].getValueAsDouble();
             h.driveDeviceTemp[i] = slow[b + 4].getValueAsDouble();
             h.steerDeviceTemp[i] = slow[b + 5].getValueAsDouble();
-            // Fault signals are Boolean; getValueAsDouble is 1 when the fault is active.
+            // Fault signals: 1 when active.
             h.fusedOutOfSync[i] = slow[b + 7].getValueAsDouble() != 0;
             h.remoteSensorInvalid[i] = slow[b + 8].getValueAsDouble() != 0;
             h.fusedOk[i] = !h.fusedOutOfSync[i] && !h.remoteSensorInvalid[i];
@@ -439,7 +415,7 @@ public final class SwerveIOPhoenix implements SwerveIO {
                             (int) slow[b + 11].getValueAsDouble());
             h.magnetHealth[i] = health != null ? health.name() : "Magnet_Invalid";
         }
-        // Highest reading among connected drive motors: one unplugged motor must not freeze it.
+        // Highest among connected drive motors: one unplugged motor must not freeze it.
         double volts = Double.NaN;
         for (int i = 0; i < n; i++) {
             if (h.driveConnected[i]) {
@@ -450,7 +426,7 @@ public final class SwerveIOPhoenix implements SwerveIO {
         h.supplyVoltage = Double.isNaN(volts) ? 0.0 : volts;
         h.pigeonConnected = devices.connected(pigeonIndex) && devices.configured(pigeonIndex);
         int q = n * SLOW_PER_MODULE;
-        // A stale or failed quaternion read would log a wrong tilt: all four must be OK.
+        // All four quaternion signals must be OK, or the tilt is wrong.
         h.tiltOk =
                 h.pigeonConnected
                         && slow[q].getStatus().isOK()
@@ -474,7 +450,6 @@ public final class SwerveIOPhoenix implements SwerveIO {
         h.timesync = timesync;
         h.deviceResets = devices.resets();
         h.signalsSet = devices.signalsSet();
-        // Brake only if every motor of the set is in brake.
         h.driveBrake = driveNeutral.allBrake();
         h.steerBrake = steerNeutral.allBrake();
         sticky.read(h.steerSticky, h.encoderSticky);

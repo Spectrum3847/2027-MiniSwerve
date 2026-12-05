@@ -4,13 +4,10 @@ import frc.spectrumLib.telemetry.Alert;
 import org.littletonrobotics.junction.Logger;
 
 /**
- * Which battery is in the robot, from the NFC tag on it, so every log says which battery it ran on
- * and per-battery history (sag, internal resistance, energy per match) comes from the logs.
+ * Which battery is in the robot, from the NFC tag on it, so every log says which battery it ran on.
  *
- * <p>Each loop it logs the reader's inputs ({@link BatteryTagInputs}, under {@code Battery/}) and
- * resolves the battery's name: the name written on the tag, else the team list's name for the UID
- * ({@link BatteryNames}), else the UID itself. A missing reader or tag raises an alert and the
- * robot runs on; nothing waits for it.
+ * <p>Name is the tag's name, else the team list's ({@link BatteryNames}), else the UID. A missing
+ * reader or tag raises an alert and the robot runs on.
  *
  * <p>Index: constructor | {@link #periodic} | accessors | alerts
  */
@@ -32,21 +29,12 @@ public final class BatteryTag {
     private String name = "";
     private int swaps;
 
-    /**
-     * @param io the reader (or a stand-in, or {@link BatteryTagIO#NONE} in replay)
-     * @param names the team's battery list, for tags with no name written on them
-     */
     public BatteryTag(BatteryTagIO io, BatteryNames names) {
         this.io = io;
         this.names = names;
     }
 
-    /**
-     * Main loop, each loop.
-     *
-     * @param disabled whether the robot is disabled: the reader polls only then (batteries are
-     *     swapped while disabled), after its one read at boot
-     */
+    /** Main loop, each loop. The reader polls only while {@code disabled}. */
     public void periodic(boolean disabled) {
         io.updateInputs(inputs, disabled);
         inputs.listName = names.name(inputs.uid);
@@ -74,9 +62,7 @@ public final class BatteryTag {
         noTag.set(inputs.readerConnected && inputs.reads > 0 && !inputs.tagPresent);
         unnamed.set(inputs.tagPresent && inputs.tagName.isEmpty() && inputs.listName.isEmpty());
 
-        // Battery in the robot: tag name, else the list's name, else the UID; "" if unknown.
         Logger.recordOutput("Battery/Name", name);
-        // Times a different tag replaced the one before, since boot (count).
         Logger.recordOutput("Battery/Swaps", swaps);
     }
 
@@ -90,25 +76,20 @@ public final class BatteryTag {
         return inputs.listName.isEmpty() ? inputs.uid : inputs.listName;
     }
 
-    /** Times a different battery replaced the one before, since boot. */
+    /** Battery changes since boot. */
     public int swaps() {
         return swaps;
     }
 
-    /** The battery's tag UID, or "" if no tag is known. */
     public String uid() {
         return inputs.uid;
     }
 
-    /** The battery's name (tag, list, or UID), or "" if no tag is known. */
     public String name() {
         return name;
     }
 
-    /**
-     * Whether the last read found a tag. The reader polls only while disabled, so during a match
-     * this is the pre-match read (see {@link BatteryTagInputs#secondsSinceRead}).
-     */
+    /** Whether the last read found a tag; in a match that is the pre-match read. */
     public boolean identified() {
         return inputs.readerConnected && inputs.tagPresent;
     }

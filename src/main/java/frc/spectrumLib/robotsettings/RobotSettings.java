@@ -30,6 +30,9 @@ import org.wpilib.util.Alert.Level;
 /**
  * Robot settings: values tuned on the robot that survive the next deploy, without editing code.
  *
+ * <p>Over 400 lines: it is the one entry point for settings at boot, during live tuning and on
+ * save.
+ *
  * <h2>Layers</h2>
  *
  * Each setting is declared in code ({@link SettingGroup}) and resolved from these layers, later
@@ -40,9 +43,9 @@ import org.wpilib.util.Alert.Level;
  *   <li>{@code <deploy>/settings/<group>.json}, in git;
  *   <li>{@code <deploy>/settings/robots/<robot>/<group>.json}, for one robot, in git;
  *   <li>{@code <robot>/<group>.json} in the robot-local folder (e.g. {@code
- *       /home/systemcore/settings/MiniSwerve/}), which a deploy does not wipe: what was saved in
- *       the pit. A hard-stop group's file is used only on the robot it was saved on ({@link
- *       HardwareStamp});
+ *       /home/systemcore/settings/MiniSwerve/}), which a deploy does not wipe. It holds what was
+ *       saved in the pit. A hard-stop group's file is used only on the robot it was saved on
+ *       ({@link HardwareStamp});
  *   <li>live changes from the dashboard, only with a transport (tuning mode) and only while
  *       disabled with no field attached ({@link #liveChangesAllowed}).
  * </ol>
@@ -60,10 +63,10 @@ import org.wpilib.util.Alert.Level;
  * <h2>Moving a controller between robots</h2>
  *
  * The local folder is per robot config, and a hard-stop group's file (swerve offsets, soft limits)
- * carries a {@link HardwareStamp}: a file saved on another robot, or one whose robot cannot be
- * checked, is refused with an error alert and the group's values come from git. A file saved before
- * the folder was per robot ({@code <local>/<group>.json}) is read from there until the next save
- * moves it; a hard-stop group's such file has no stamp, so it is refused the same way.
+ * carries a {@link HardwareStamp}. A file saved on another robot, or one whose robot cannot be
+ * checked, is refused with an error alert and the group's values come from git. A file at the old
+ * path {@code <local>/<group>.json} is read from there until the next save moves it. A hard-stop
+ * group's file there has no stamp, so it is refused the same way.
  *
  * <h2>Replay</h2>
  *
@@ -105,10 +108,7 @@ public final class RobotSettings {
     private static Set<String> loggedPending = null;
     private static final Map<String, Alert> ALERTS = new HashMap<>();
 
-    /**
-     * Starts declaring settings in a group. Hold the settings in {@code static final} fields so
-     * each is declared once.
-     */
+    /** Starts a group; hold its settings in {@code static final} fields. */
     public static SettingGroup group(String name) {
         return new SettingGroup(name, RobotSettings::register);
     }
@@ -131,9 +131,6 @@ public final class RobotSettings {
      * Reads the settings files and re-resolves anything declared so far. Call once at boot, after
      * {@code Logger.start()} and before the subsystems are built.
      *
-     * @param deploySettingsDir the deploy folder's {@code settings} directory
-     * @param robot this robot's name, for {@code settings/robots/<robot>/} and {@code
-     *     <localRoot>/<robot>/}
      * @param localRoot the robot-local folder that survives deploys, or null for none (replay)
      * @param transport where live tuning comes from; used only in {@link TuningMode}
      * @param stamps the hard-stop groups, whose local file must have been saved on this robot
@@ -176,12 +173,9 @@ public final class RobotSettings {
             writer.prestartAllCoreThreads();
         }
         started = true;
-        // Which robot the settings loaded for (from the controller's serial).
         Telemetry.log("RobotSettings/Robot", robot == null ? "" : robot);
         Path localDir = settings.localDir();
-        // The robot-local folder pit saves go to, which a deploy doesn't wipe.
         Telemetry.log("RobotSettings/LocalFolder", localDir == null ? "" : localDir.toString());
-        // Dashboard changes to settings can apply (tuning mode, disabled, no field).
         Telemetry.log("RobotSettings/LiveTuning", live);
         Logger.processInputs("RobotSettings", INPUTS);
         loggedValuesVersion = STORE.valuesVersion();
@@ -264,11 +258,8 @@ public final class RobotSettings {
 
     /**
      * Whether a dashboard change may apply now: disabled, and no field attached. On the field the
-     * robot is disabled between auto and teleop, and a change applied there would run in teleop
-     * with nobody having checked it; it waits until the robot is back in the pit.
-     *
-     * @param disabled the robot is disabled
-     * @param fmsAttached a field management system is attached
+     * robot is disabled between auto and teleop, and a change applied there would run unchecked in
+     * teleop.
      */
     static boolean liveChangesAllowed(boolean disabled, boolean fmsAttached) {
         return disabled && !fmsAttached;
@@ -340,7 +331,6 @@ public final class RobotSettings {
             STORE.problem("save", SettingStore.Level.ERROR, "RobotSettings: " + result);
         }
         Telemetry.print("RobotSettings: " + result, PrintPriority.HIGH);
-        // Result of the last pit save.
         Telemetry.log("RobotSettings/LastSave", result);
         pendingSave = null;
         pendingJob = null;
@@ -369,23 +359,19 @@ public final class RobotSettings {
                 alert.set(true);
             }
             ALERTS.forEach((id, alert) -> alert.set(active.contains(id)));
-            // Setting files or values that were skipped, and why.
             Telemetry.log("RobotSettings/Problems", texts.toArray(new String[0]));
             List<String> files = new ArrayList<>();
             for (SettingStore.Layer l : STORE.loadedLayers()) {
                 files.add(l.label() + ": " + l.status());
             }
-            // Each setting layer and whether it loaded.
             Telemetry.log("RobotSettings/Files", files.toArray(new String[0]));
         }
         if (!STORE.pendingLive().equals(loggedPending)) {
             loggedPending = new HashSet<>(STORE.pendingLive());
-            // Dashboard changes waiting until the robot is disabled with no field attached.
             Telemetry.log("RobotSettings/PendingLive", loggedPending.toArray(new String[0]));
         }
         if (STORE.settings().size() != manifestSize) {
             manifestSize = STORE.settings().size();
-            // Every setting with its group, type, bounds and value, as JSON, for the robot app.
             Telemetry.logDash("RobotSettings/Manifest", manifest());
         }
     }

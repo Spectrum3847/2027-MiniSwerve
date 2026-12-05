@@ -1,16 +1,13 @@
 package frc.spectrumSim.swerve;
 
 /**
- * How the robot's weight splits across its wheels as it accelerates: weight transfer. Speeding up
- * presses the back wheels down and lightens the front ones; turning or strafing loads the outside
- * wheels. A lighter wheel grips less, so a high center of gravity loses traction and, past a point,
- * lifts wheels and tips.
+ * How the robot's weight splits across its wheels as it accelerates (weight transfer). A high
+ * center of gravity unloads wheels, loses traction and, past a point, lifts wheels.
  *
- * <p>Quasi-static and rigid: the chassis does not flex or tilt, so loads follow the acceleration at
- * once. Exact for wheels laid out symmetrically about the center of gravity (any centered
- * rectangle, every swerve we build). A wheel whose load would go negative is lifted (load 0) and
- * the robot is starting to tip: with one wheel up the other three are solved exactly, with more up
- * the rest share the weight. Tipping itself (the body rotating up) is not modeled yet.
+ * <p>Quasi-static and rigid: loads follow the acceleration at once. Exact for wheels laid out
+ * symmetrically about the center of gravity. A wheel whose load would go negative is lifted (load
+ * 0). With one wheel up the other three are solved exactly, with more up the rest share the weight.
+ * The body tipping is not modeled.
  */
 final class WheelLoads {
     private static final double GRAVITY = 9.81;
@@ -37,8 +34,6 @@ final class WheelLoads {
     }
 
     /**
-     * Splits the weight for an acceleration.
-     *
      * @param massKg robot mass
      * @param cogHeight center of gravity above the floor (m)
      * @param ax robot-frame acceleration forward (m/s^2), as the net tire force over mass
@@ -55,9 +50,8 @@ final class WheelLoads {
     void update(double massKg, double cogHeight, double ax, double ay, double normalShare) {
         weightShare = normalShare;
         int n = mx.length;
-        // Moments about the floor: the weight's share stays mg / n per wheel, and the tire forces
-        // acting below the center of gravity shift m a h of load from the front (or left) wheels
-        // to the back (or right) ones, in proportion to each wheel's distance out.
+        // Tire forces below the center of gravity shift m a h of load, in proportion to each
+        // wheel's distance out.
         double total = 0;
         for (int i = 0; i < n; i++) {
             double shift =
@@ -90,8 +84,8 @@ final class WheelLoads {
     }
 
     /**
-     * One wheel up: the three still down carry the weight and both tipping moments exactly (three
-     * equations, three loads). False if that would need a negative load (a second wheel lifts).
+     * One wheel up: the other three carry the weight and both tipping moments exactly. False if
+     * that needs a negative load (a second wheel lifts).
      */
     private boolean solveThree(int up, double massKg, double cogHeight, double ax, double ay) {
         int[] k = three;
@@ -126,7 +120,7 @@ final class WheelLoads {
 
     private final int[] three = new int[3];
 
-    /** Share of the weight pressing into the floor this update: cos of the tilt. */
+    /** Share of the weight pressing into the floor: cos of the tilt. */
     private double weightShare = 1;
 
     /** Wheel {@code i}'s load on the floor (N). */
@@ -134,7 +128,7 @@ final class WheelLoads {
         return load[i];
     }
 
-    /** Wheel {@code i} is off the floor: the robot is starting to tip. */
+    /** Wheel {@code i} is off the floor. */
     boolean lifted(int i) {
         return lifted[i];
     }

@@ -11,9 +11,6 @@ import org.littletonrobotics.junction.networktables.LoggedNetworkString;
 public final class NetworkTablesTransport implements SettingTransport {
     private final String prefix;
 
-    /**
-     * @param prefix NT path the settings go under, e.g. {@code /RobotSettings}
-     */
     public NetworkTablesTransport(String prefix) {
         this.prefix = prefix;
     }

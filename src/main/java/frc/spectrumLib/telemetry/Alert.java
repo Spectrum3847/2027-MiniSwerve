@@ -14,20 +14,17 @@ import org.wpilib.system.Timer;
 /**
  * A WPILib {@link org.wpilib.util.Alert} that is also logged and shown on Elastic.
  *
- * <p>WPILib 2027 alpha-6 sends alerts to the Driver Station through the HAL only. They are not
- * published to {@code /SmartDashboard/Alerts}, so Elastic's Alerts widget stays empty. There is no
- * API to list them, so AdvantageKit's alert logger never sees them either. This subclass keeps its
- * own registry: {@link #periodic()} records the active alerts as outputs ({@code Alerts/Errors},
- * {@code Alerts/Warnings}, {@code Alerts/Infos}, newest first, as the 2026 dashboard showed them)
- * and republishes them in the {@code /SmartDashboard/Alerts} group Elastic reads.
+ * <p>WPILib 2027 alpha-6 sends alerts to the Driver Station through the HAL only: nothing reaches
+ * {@code /SmartDashboard/Alerts} for Elastic, and there is no API to list them for AdvantageKit.
+ * This subclass keeps its own registry; {@link #periodic()} logs the active alerts (newest first)
+ * and republishes them for Elastic.
  *
- * <p>A drop-in replacement: same constructors and methods, and {@code Alert.Level} still refers to
- * WPILib's levels.
+ * <p>Drop-in: same constructors and methods.
  */
 public class Alert extends org.wpilib.util.Alert {
     private static final List<Alert> ALL = new CopyOnWriteArrayList<>();
 
-    // WPILib needs an id unique within the group; many alerts share text (often empty until set).
+    // WPILib needs an id unique within the group; many alerts share text.
     private static final java.util.concurrent.atomic.AtomicInteger IDS =
             new java.util.concurrent.atomic.AtomicInteger();
 
@@ -46,43 +43,19 @@ public class Alert extends org.wpilib.util.Alert {
     private static StringArrayPublisher infos;
     private static StringPublisher type;
 
-    /**
-     * Set when an alert turns on or off or changes text. {@link #periodic()} rebuilds and publishes
-     * only then, since most loops nothing changes.
-     */
+    /** Set when an alert turns on or off or changes text, so most loops publish nothing. */
     private static volatile boolean dirty = true;
 
-    /**
-     * Told when an alert turns on, for a match summary. Called from {@link #periodic()}, so an
-     * alert that code clears and sets again within one loop is not a new one.
-     */
-    private static java.util.function.BiConsumer<Level, String> raisedListener;
-
-    /** Active alerts per level at the last {@link #periodic()}, indexed by the level's ordinal. */
+    /** At the last {@link #periodic()}, by level ordinal. */
     private static final int[] ACTIVE_COUNTS = new int[Level.values().length];
 
-    /**
-     * How many alerts of a level were active at the last {@link #periodic()}: for code that reacts
-     * to "something needs attention" (the LEDs) without knowing which alert. Main thread.
-     */
+    /** Active at the last {@link #periodic()}, for code that reacts to any alert (the LEDs). */
     public static int activeCount(Level level) {
         return ACTIVE_COUNTS[level.ordinal()];
     }
 
-    /** Whether this alert was on at the last {@link #periodic()}. */
     private boolean reported;
 
-    /** Sets the one listener told when an alert turns on, with its level and text. */
-    static void setRaisedListener(java.util.function.BiConsumer<Level, String> listener) {
-        raisedListener = listener;
-    }
-
-    /**
-     * Creates an alert in the default group.
-     *
-     * @param text the text shown while active
-     * @param level its severity
-     */
     public Alert(String text, Level level) {
         super(nextId(), text, level);
         this.level = level;
@@ -90,13 +63,7 @@ public class Alert extends org.wpilib.util.Alert {
         ALL.add(this);
     }
 
-    /**
-     * Creates an alert in a named group.
-     *
-     * @param group the group (kept for WPILib compatibility; Elastic shows one list)
-     * @param text the text shown while active
-     * @param level its severity
-     */
+    /** {@code group} is kept for WPILib compatibility; Elastic shows one list. */
     public Alert(String group, String text, Level level) {
         super(group, nextId(), text, level);
         this.level = level;
@@ -147,23 +114,15 @@ public class Alert extends org.wpilib.util.Alert {
         return out;
     }
 
-    /**
-     * Logs the active alerts and republishes them for Elastic when they change. Call every loop.
-     */
+    /** Call every loop. */
     public static void periodic() {
         if (!dirty) {
             return; // The log and NetworkTables keep the last published values.
         }
         dirty = false;
-        var listener = raisedListener;
         for (Alert a : ALL) {
             if (a.active && !a.reported) {
-                // Events: one line per thing that happened, in order: modes, auto, state changes,
-                // alerts, brownouts, trims, param changes.
                 Telemetry.logEvent("Events", "alert " + a.level + ": " + a.text);
-                if (listener != null) {
-                    listener.accept(a.level, a.text);
-                }
             } else if (!a.active && a.reported) {
                 Telemetry.logEvent("Events", "alert cleared: " + a.text);
             }
@@ -175,11 +134,8 @@ public class Alert extends org.wpilib.util.Alert {
         ACTIVE_COUNTS[Level.HIGH.ordinal()] = e.length;
         ACTIVE_COUNTS[Level.MEDIUM.ordinal()] = w.length;
         ACTIVE_COUNTS[Level.LOW.ordinal()] = i.length;
-        // Active error alerts, newest first.
         Logger.recordOutput("Alerts/Errors", e);
-        // Active warning alerts, newest first.
         Logger.recordOutput("Alerts/Warnings", w);
-        // Active info alerts, newest first.
         Logger.recordOutput("Alerts/Infos", i);
         if (table == null) {
             table = NetworkTableInstance.getDefault().getTable("SmartDashboard/Alerts");

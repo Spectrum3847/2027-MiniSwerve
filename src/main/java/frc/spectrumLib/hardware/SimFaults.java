@@ -5,18 +5,14 @@ import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Simulated hardware faults, so degraded behavior can be driven and checked in sim. Phoenix's
- * simulator cannot disconnect one device, so our code asks this instead, at the few places it
- * touches devices: {@link PhoenixDeviceSet} (connected, rebooted, config applies), the drivetrain
- * IO (signal freshness, commands) and the physics (does the motor make torque).
+ * Simulated hardware faults, so degraded behavior can be checked in sim. Phoenix's simulator cannot
+ * disconnect one device, so {@link PhoenixDeviceSet}, the drivetrain IO and the physics ask this.
  *
- * <p>Devices are named as {@link PhoenixDeviceSet} names them (e.g. {@code Drive1}, {@code Steer2},
- * {@code Encoder3}, {@code Pigeon}). Sim only: on the robot there is no {@code SimFaults} and every
- * check is false. Thread-safe: the script sets faults on the main thread; the swerve thread and the
- * background thread read them.
+ * <p>Devices are named as {@link PhoenixDeviceSet} names them (e.g. {@code Drive1}). Sim only.
+ * Thread-safe: the script sets faults on the main thread; the swerve and background threads read
+ * them.
  */
 public final class SimFaults {
-    /** What is wrong with a device. */
     public enum Fault {
         /** Power and data lost: no status frames, commands ignored, no torque, configs fail. */
         UNPLUGGED,
@@ -28,7 +24,6 @@ public final class SimFaults {
     private final Map<String, Integer> configFailures = new ConcurrentHashMap<>();
     private final Map<String, Boolean> pendingReset = new ConcurrentHashMap<>();
 
-    /** Starts a fault on a device. */
     public void set(String device, Fault fault) {
         faults.put(device, fault);
     }
@@ -41,27 +36,22 @@ public final class SimFaults {
         }
     }
 
-    /** The device reboots (a brown-out) without being unplugged. */
     public void reboot(String device) {
         pendingReset.put(device, true);
     }
 
-    /** The device's next {@code count} config applies fail. */
     public void failConfigs(String device, int count) {
         configFailures.put(device, count);
     }
 
-    /** Its status frames are not arriving. */
     public boolean unheard(String device) {
         return faults.containsKey(device);
     }
 
-    /** It has no power: commands do nothing and the motor makes no torque. */
     public boolean unpowered(String device) {
         return faults.get(device) == Fault.UNPLUGGED;
     }
 
-    /** A config apply to it should fail now (unplugged, or a failure was asked for). */
     public boolean configFails(String device) {
         if (unpowered(device)) {
             return true;
@@ -74,12 +64,11 @@ public final class SimFaults {
         return false;
     }
 
-    /** Whether it rebooted since the last call (consumes the reboot). */
+    /** Consumes the reboot. */
     public boolean consumeReset(String device) {
         return pendingReset.remove(device) != null;
     }
 
-    /** Active faults as "device: fault" lines, sorted, for the log. */
     public String[] describe() {
         Map<String, Fault> sorted = new TreeMap<>(faults);
         return sorted.entrySet().stream()

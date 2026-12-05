@@ -6,14 +6,10 @@ import static frc.spectrumLib.hardware.SimFaults.Fault.UNPLUGGED;
 import org.wpilib.driverstation.Gamepad;
 import org.wpilib.hardware.hal.RobotMode;
 
-/**
- * The sim scripts {@link SimScript} plays, by name ({@code MINISWERVE_SIM_SCRIPT}). Each is a list
- * of timed steps: sticks, buttons, the Driver Station's mode and OpMode, faults.
- */
+/** The sim scripts {@link SimScript} plays, by name ({@code MINISWERVE_SIM_SCRIPT}). */
 final class SimScripts {
     private SimScripts() {}
 
-    /** Driver Station on the red alliance for the step. */
     private static final SimScript.Inputs RED_ALLIANCE =
             (pad, t) ->
                     org.wpilib.simulation.DriverStationSim.setAllianceStationId(
@@ -29,19 +25,15 @@ final class SimScripts {
         new SimScript.Step(1.0, "stop", 0, 0, 0),
     };
 
-    /** Utility OpMode "Wheel radius": spins in place while enabled. */
     static final SimScript.Step[] RADIUS = {
         new SimScript.Step(1.0, "disabled", RobotMode.UTILITY, "Wheel radius"),
         new SimScript.Step(8.0, "characterize wheel radius", RobotMode.UTILITY, "Wheel radius"),
         new SimScript.Step(1.0, "disabled", RobotMode.UTILITY, "Wheel radius"),
     };
 
-    /**
-     * Auto "Drive forward" with the sticks pushed (ignored), then "Demo" at full stick (capped).
-     */
+    /** Auto with sticks pushed (ignored), then "Demo" at full stick (capped). */
     static final SimScript.Step[] AUTO = {
         new SimScript.Step(1.0, "disabled", RobotMode.AUTONOMOUS, "Drive forward"),
-        // Sticks pushed hard left during auto: they must not move the robot.
         new SimScript.Step(
                 3.0, "auto drive forward", -1.0, 0, 0, RobotMode.AUTONOMOUS, "Drive forward", null),
         new SimScript.Step(0.5, "disabled", RobotMode.TELEOPERATED, "Demo"),
@@ -50,8 +42,8 @@ final class SimScripts {
     };
 
     /**
-     * Drives while devices fail and come back: the robot must keep driving the whole time and every
-     * module must return to NORMAL. Device names as in PhoenixDeviceSet (FL=0 FR=1 BL=2 BR=3).
+     * Devices fail and come back mid-drive: the robot must keep driving and every module must
+     * return to NORMAL. Device names as in PhoenixDeviceSet (FL=0 FR=1 BL=2 BR=3).
      */
     static final SimScript.Step[] FAULTS = {
         new SimScript.Step(1.0, "disabled", 0, 0, 0),
@@ -99,9 +91,8 @@ final class SimScripts {
     };
 
     /**
-     * Field walls (SPECTRUM_SIM_FIELD=empty, start 2, 2): strafes right into the side wall, drives
-     * along it while pushing into it, backs into the alliance wall, and pulls away. The robot must
-     * stop at each wall, slide along it, and keep driving.
+     * Field walls (SPECTRUM_SIM_FIELD=empty, start 2, 2): the robot must stop at each wall, slide
+     * along it, and keep driving.
      */
     static final SimScript.Step[] WALLS = {
         new SimScript.Step(1.0, "disabled", 0, 0, 0),
@@ -114,9 +105,8 @@ final class SimScripts {
     };
 
     /**
-     * The pilot's buttons (Pilot): turns 40 deg, then Back (field-centric re-zero) while driving,
-     * which must not move TagEKF's pose; X held with the stick pushed (wheels in an X: the robot
-     * holds still); right bumper held (slow mode: slower). Check Pose/Robot against Sim/FieldPose.
+     * The pilot's buttons: Back (field-centric re-zero) while driving must not move TagEKF's pose;
+     * X held holds the robot still; right bumper is slower. Check Pose/Robot against Sim/FieldPose.
      */
     static final SimScript.Step[] BUTTONS = {
         new SimScript.Step(1.0, "disabled", 0, 0, 0),
@@ -134,10 +124,9 @@ final class SimScripts {
     };
 
     /**
-     * A real driver's inputs and the ways they fail: hands off (stick drift alone must not move the
-     * robot), the controller unplugged mid-drive with the stick still pushed (the robot must stop,
-     * then drive again when it is back), and the Driver Station lost (the robot disables, then
-     * drives again).
+     * Driver input failures: stick drift alone must not move the robot; an unplugged controller
+     * stops it and it drives again when back; a lost Driver Station disables it, then it drives
+     * again.
      */
     static final SimScript.Step[] DRIVER = {
         new SimScript.Step(1.0, "disabled", 0, 0, 0),
@@ -152,8 +141,7 @@ final class SimScripts {
 
     /**
      * Over a bump and back: run with {@code SPECTRUM_SIM_FIELD=2026-rebuilt} and {@code
-     * SPECTRUM_SIM_START=2.5,2.511,0} to cross a 2026 BUMP, then watch {@code Sim/FieldPose3d} and
-     * {@code Pose/Robot3d} in AdvantageScope's 3D field.
+     * SPECTRUM_SIM_START=2.5,2.511,0}; watch {@code Sim/FieldPose3d} and {@code Pose/Robot3d}.
      */
     static final SimScript.Step[] BUMP = {
         new SimScript.Step(1.0, "disabled", 0, 0, 0),
@@ -164,11 +152,9 @@ final class SimScripts {
     };
 
     /**
-     * Our own code failing mid-drive: the robot must keep driving through each. A camera stage that
-     * throws every loop; the wanted-state stage throwing (the limp path drives, robot-relative);
-     * the swerve thread ending (the main loop restarts it). {@code Code/<stage>} names a {@code
-     * LoopStage}; check {@code Stages/*}, {@code Swerve/Thread/Restarts} and that {@code
-     * Sim/FieldPose} keeps moving in every step.
+     * Our own code failing mid-drive; the robot must keep driving through each. {@code
+     * Code/<stage>} names a {@code LoopStage}. Check {@code Stages/*}, {@code
+     * Swerve/Thread/Restarts} and that {@code Sim/FieldPose} keeps moving in every step.
      */
     static final SimScript.Step[] GUARDS = {
         new SimScript.Step(1.0, "disabled", 0, 0, 0),
@@ -219,9 +205,9 @@ final class SimScripts {
     };
 
     /**
-     * A red-alliance robot that is never re-zeroed: placed facing away from its driver (run with
-     * {@code SPECTRUM_SIM_START=x,y,180}), stick pushed forward. It must drive away from the red
-     * wall (field -x), and {@code Swerve/Odometry/Pose} must read a heading of 180 deg from boot.
+     * Red alliance, never re-zeroed (run with {@code SPECTRUM_SIM_START=x,y,180}): it must drive
+     * away from the red wall (field -x), and {@code Swerve/Odometry/Pose} must read 180 deg from
+     * boot.
      */
     static final SimScript.Step[] RED = {
         new SimScript.Step(1.0, "disabled", 0, 0, 0).press(RED_ALLIANCE),
@@ -232,9 +218,8 @@ final class SimScripts {
     };
 
     /**
-     * Full stick forward, then straight back with no stop in between, then strafe and reverse that,
-     * then spin and reverse the spin. Each wheel must flip its drive direction instead of turning
-     * 180 deg ({@code Swerve/Samples/Angle} barely moves at each reversal).
+     * Full-stick reversals with no stop between. Each wheel must flip its drive direction instead
+     * of turning 180 deg ({@code Swerve/Samples/Angle} barely moves at each reversal).
      */
     static final SimScript.Step[] REVERSE = {
         new SimScript.Step(1.0, "disabled", 0, 0, 0),
@@ -248,11 +233,7 @@ final class SimScripts {
         new SimScript.Step(0.5, "stop", 0, 0, 0),
     };
 
-    /**
-     * Driving a straight line on the field while spinning at full rate, at full and at half stick:
-     * the robot must hold its line and its spin (the plan may not be held back by each wheel's
-     * speed changing as the robot turns).
-     */
+    /** Straight line while spinning at full rate: the robot must hold its line and its spin. */
     static final SimScript.Step[] SPIN = {
         new SimScript.Step(1.0, "disabled", 0, 0, 0),
         new SimScript.Step(1.0, "spin", 0, 0, -1.0),
@@ -262,11 +243,7 @@ final class SimScripts {
         new SimScript.Step(1.0, "stop", 0, 0, 0),
     };
 
-    /**
-     * Full stick swept in a circle, slowly (a lap in 3 s, which the robot can follow) and then fast
-     * (a lap in 0.8 s, far more sideways force than the tires have): what the robot really does
-     * when asked for more than it can do.
-     */
+    /** Full stick swept in a circle: slow (a lap in 3 s) then fast (0.8 s, beyond tire grip). */
     static final SimScript.Step[] CIRCLE = circle();
 
     private static SimScript.Step[] circle() {
@@ -280,7 +257,6 @@ final class SimScripts {
         return steps.toArray(new SimScript.Step[0]);
     }
 
-    /** Adds laps of the left stick at full travel, starting from forward, 24 steps a lap. */
     private static void addLaps(
             java.util.List<SimScript.Step> steps, String name, double lapSeconds, int laps) {
         int perLap = 24;
@@ -290,7 +266,7 @@ final class SimScripts {
         }
     }
 
-    /** The script with this name, or null. */
+    /** Null for an unknown name. */
     static SimScript.Step[] byName(String name) {
         return switch (name) {
             case "drive" -> DRIVE;

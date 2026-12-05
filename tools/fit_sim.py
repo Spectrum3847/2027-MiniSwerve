@@ -1,16 +1,11 @@
-"""Fits sim parameters to real match logs: robot mass, turning inertia, command latency (and any
-other SimReplay param) by coordinate descent.
+"""Fits SimReplay parameters (mass, inertia, latency, ...) to real match logs by coordinate descent.
 
     python tools/fit_sim.py <log.wpilog> [<log.wpilog> ...] [--seconds 40] [--start 20]
         [--fit mass=40:80:10 inertia=0.3:1.2:0.15 latency=0:0.04:0.005] [--fixed "friction=0.9"]
 
-Each log's window is extracted once (fm_extract.py), then every candidate value runs through
-SimReplay in one JVM per log (`-Psweep`). The score is the mean over logs of:
-  - wheel speed, sim vs real (m/s RMS, speeds along the wheel),
-  - yaw rate, sim vs real (rad/s RMS),
-  - steer angle, sim vs real (rad RMS, modulo half a turn since a module may flip),
-scored only on free driving: samples where every real wheel tracks its command within 0.5 m/s
-(pushing matches and wall hits are not in the sim). Prints each pass and the best values.
+Score: mean over logs of wheel speed, yaw rate and steer angle RMS error, sim vs real (steer is
+modulo half a turn, since a module may flip). Only free driving counts: every real wheel within
+0.5 m/s of its command, because pushing and wall hits are not simulated.
 """
 
 import argparse

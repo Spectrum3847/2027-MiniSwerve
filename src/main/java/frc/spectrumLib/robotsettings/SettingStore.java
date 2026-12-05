@@ -38,10 +38,7 @@ import java.util.TreeMap;
  * <p>Index: Locations | register | layers/read | applyLive | prepareSave/write | problems
  */
 final class SettingStore {
-    /**
-     * Strict about duplicate keys: with two entries for one key, which one wins is invisible in the
-     * file, so the file is unreadable instead.
-     */
+    /** Strict about duplicate keys: which entry wins is invisible, so the file is refused. */
     static final ObjectMapper JSON =
             JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
 
@@ -58,8 +55,6 @@ final class SettingStore {
     /**
      * Where the files are. A null folder or robot skips that layer.
      *
-     * @param deployDir the deploy folder's {@code settings} directory
-     * @param robot this robot's name, for {@code robots/<robot>/} and the local folder
      * @param localRoot the robot-local folder that survives deploys; this robot's files are in
      *     {@code <localRoot>/<robot>/}
      * @param stamps the groups whose local file must have been saved on this robot, by group
@@ -81,8 +76,8 @@ final class SettingStore {
         }
 
         /**
-         * Where files were saved before they were per robot: {@code <localRoot>/<group>.json}. Null
-         * when that is this robot's folder anyway.
+         * The legacy shared folder, {@code <localRoot>/<group>.json}. Null when that is this
+         * robot's folder anyway.
          */
         Path legacyDir() {
             Path dir = localDir();
@@ -129,12 +124,12 @@ final class SettingStore {
 
     /**
      * Local files a save has written this boot. The local layer is read once at boot, so without
-     * this a second save could not tell that the first one made a file: tuning a value back to its
-     * base and saving again wrote nothing, and the next boot ran the first save's value.
+     * this, tuning a value back to its base and saving again would write nothing and the next boot
+     * would run the first save's value.
      */
     private final java.util.Set<String> writtenThisBoot = new java.util.HashSet<>();
 
-    // ── Declaring and resolving ─────────────────────────────────────────────
+    // -- Declaring and resolving --
 
     /** Points the store at its files and re-resolves every setting already declared. */
     void configure(Locations loc) {
@@ -261,8 +256,7 @@ final class SettingStore {
 
     /**
      * This robot's local file for a group. Until the first save after an update, the file may still
-     * be in the folder files were saved to before they were per robot; it is read from there, and
-     * the save moves it.
+     * be in the legacy shared folder. It is read from there, and the save moves it.
      */
     private Layer readLocal(String group, String file) {
         Path path = locations.localDir().resolve(file);
@@ -391,7 +385,7 @@ final class SettingStore {
         return false;
     }
 
-    // ── Checking a file without applying it ─────────────────────────────────
+    // -- Checking a file without applying it --
 
     /**
      * Problems with one settings file against the declared settings: unreadable, a key nobody
@@ -423,11 +417,9 @@ final class SettingStore {
         return out;
     }
 
-    // ── Live changes ────────────────────────────────────────────────────────
+    // -- Live changes --
 
-    /**
-     * Publishes every setting on the transport; settings declared later are published as they come.
-     */
+    /** Publishes every setting on the transport; later declarations are published as they come. */
     void enableLive(SettingTransport t) {
         transport = t;
         for (Setting<?> p : settings.values()) {
@@ -504,7 +496,7 @@ final class SettingStore {
         }
     }
 
-    // ── Saving ──────────────────────────────────────────────────────────────
+    // -- Saving --
 
     /**
      * What a save would write to the robot-local folder: every value that differs from the layers
@@ -605,13 +597,12 @@ final class SettingStore {
     }
 
     /**
-     * Writes a save. Blocking file I/O: never on the main thread. Each file is written to a
-     * temporary file, flushed to the disk and moved over the old one, then the folder is flushed,
-     * so a power cut leaves the old file or the new one, never half of one or an empty one. An
-     * unreadable file is kept as {@code <name>.bad}, and a hard-stop file saved on another robot as
-     * {@code <name>.refused}, rather than overwritten. A file still in the folder files were saved
-     * to before they were per robot is renamed once its replacement is written ({@code .moved}, or
-     * {@code .bad} / {@code .refused}), so it is read only until then.
+     * Writes a save. Blocking file I/O: never on the main thread. Each file goes to a temporary
+     * file, is flushed and moved over the old one, then the folder is flushed, so a power cut
+     * leaves the old file or the new one. An unreadable file is kept as {@code <name>.bad}, and a
+     * hard-stop file saved on another robot as {@code <name>.refused}, rather than overwritten. A
+     * legacy-folder file is renamed ({@code .moved}, {@code .bad} or {@code .refused}) once its
+     * replacement is written.
      */
     static void write(SaveJob job) throws IOException {
         Files.createDirectories(job.dir());
@@ -669,7 +660,7 @@ final class SettingStore {
     }
 
     /**
-     * Flushes the folder itself, so the renames survive a power cut. Best effort: Windows cannot
+     * Flushes the folder itself, so the renames survive a power cut. Best effort. Windows cannot
      * open a folder this way, and the simulator is the only thing that saves there.
      */
     static boolean forceDirectory(Path dir) {
@@ -681,10 +672,7 @@ final class SettingStore {
         }
     }
 
-    /**
-     * Deletes the temporary files of a save that a power cut or crash interrupted. The real files
-     * are whole, old or new; a temporary file is never read.
-     */
+    /** Deletes temporary files left by a save that a power cut or crash interrupted. */
     static void deleteStaleTemps(Path dir) {
         if (!Files.isDirectory(dir)) {
             return;
@@ -694,13 +682,13 @@ final class SettingStore {
                 Files.deleteIfExists(tmp);
             }
         } catch (IOException | RuntimeException e) {
-            // Left for the next boot; the save overwrites it anyway. RuntimeException too: a
-            // read error while listing arrives as DirectoryIteratorException, and settings must
-            // never stop the robot booting.
+            // Left for the next boot, since the save overwrites it anyway. RuntimeException too,
+            // because a read error while listing arrives as DirectoryIteratorException, and
+            // settings must never stop the robot booting.
         }
     }
 
-    // ── Problems ────────────────────────────────────────────────────────────
+    // -- Problems --
 
     /** Current problems by id, in the order they were raised. */
     Map<String, Problem> problems() {

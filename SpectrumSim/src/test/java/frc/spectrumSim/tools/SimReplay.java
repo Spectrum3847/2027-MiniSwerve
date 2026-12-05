@@ -24,8 +24,7 @@ import org.wpilib.simulation.DriverStationSim;
 
 /**
  * Replays a real robot's module commands through our physics sim and writes what the sim did, for
- * tools/sim_vs_real.py and tools/fit_sim.py. The sim is configured as FM (2026): MK5n R2 modules,
- * Kraken X60 FOC, TorqueCurrentFOC drive and steer with FM's gains and limits.
+ * tools/sim_vs_real.py and tools/fit_sim.py. Configured as FM (2026): MK5n R2, Kraken X60 FOC.
  *
  * <p>{@code ./gradlew simReplay -Pin=in.csv -Pout=out.csv -Pparams="mass=60 latency=0.01"}. Params
  * (defaults in {@link #DEFAULTS}): mass (kg), friction, steerInertia (kg m^2), steerFriction (N m
@@ -34,7 +33,7 @@ import org.wpilib.simulation.DriverStationSim;
  * {@code -Psweep=file} runs one line of params per output ({@code name key=value ...}, writing
  * {@code <out>_<name>.csv}) in one JVM.
  *
- * <p>Runs on our TalonFX models, self-stepped: repeatable and much faster than real time. {@code
+ * <p>Runs on our TalonFX models, self-stepped, so repeatable and much faster than real time. {@code
  * phoenix=1} runs Phoenix's simulator instead, in real time.
  */
 public final class SimReplay {
@@ -209,7 +208,7 @@ public final class SimReplay {
                 if (t >= nextWrite) {
                     double[] v = sim.bodyVelocity();
                     double dt = Math.max(1e-3, t - lastT);
-                    // Body-frame acceleration in g, as a Pigeon reports it (incl. omega x v).
+                    // Body-frame acceleration in g, as a Pigeon reports it (including omega x v).
                     double axG = ((v[0] - lastV[0]) / dt - v[2] * v[1]) / 9.81;
                     double ayG = ((v[1] - lastV[1]) / dt + v[2] * v[0]) / 9.81;
                     lastV = v;

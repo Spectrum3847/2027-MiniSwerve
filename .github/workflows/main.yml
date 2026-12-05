@@ -1,7 +1,7 @@
 name: CI
 
 # Runs only on pull requests into main (before a merge) and by hand. Every push is checked
-# locally first by tools/check.sh (the pre-push hook), so CI is the last line, not the first.
+# locally first by tools/check.sh (the pre-push hook), so CI is the last check, not the first.
 on:
   pull_request:
     branches: [ "main" ]
@@ -27,8 +27,8 @@ jobs:
         run: ./gradlew spotlessCheck
       - name: Build and test
         run: ./gradlew build
-      # The robot must keep driving while our code throws, devices fail and the driver's
-      # connection drops: the sim scripts play each, and sim_check.py reads the logs.
+      - name: Repo rules (tools/lint_rules.py)
+        run: python3 tools/lint_rules.py
       - name: Sim scripts (finish the match)
         run: bash tools/sim_check.sh
 

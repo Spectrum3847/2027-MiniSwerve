@@ -18,25 +18,21 @@ import com.ctre.phoenix6.signals.FeedbackSensorSourceValue;
 import com.ctre.phoenix6.signals.NeutralModeValue;
 
 /**
- * A TalonFX's own control loop, for deterministic sims: it takes the same {@link
- * TalonFXConfiguration} and {@link ControlRequest} objects the robot sends a real TalonFX, runs the
- * closed loop each physics step (1 kHz, the firmware's rate) on the sim clock, and returns the
- * stator current its motor makes. Phoenix's own simulator runs that loop on the wall clock, so two
- * runs never match; this one does.
+ * A TalonFX's own control loop on the sim clock, so runs repeat (Phoenix's simulator runs it on the
+ * wall clock). Takes the same {@link TalonFXConfiguration} and {@link ControlRequest} objects the
+ * robot sends a real TalonFX, runs the closed loop each physics step (1 kHz, the firmware's rate)
+ * and returns the stator current.
  *
- * <p>Everything is in the mechanism's frame (after the motor's invert): the physics passes rotor
- * motion in the mechanism's direction and gets current in that direction. Positions are mechanism
+ * <p>Everything is in the mechanism's frame (after the motor's invert). Positions are mechanism
  * rotations: rotor / SensorToMechanismRatio, and also / RotorToSensorRatio for a remote or fused
  * sensor.
  *
  * <p>Supported requests: NeutralOut, CoastOut, StaticBrake, VoltageOut, DutyCycleOut,
  * TorqueCurrentFOC, VelocityVoltage, VelocityTorqueCurrentFOC, PositionVoltage,
  * PositionTorqueCurrentFOC, MotionMagicExpoVoltage, MotionMagicExpoTorqueCurrentFOC. Any other
- * coasts the motor and warns once: an unsupported request must be added, not silently ignored. Slot
- * 0 only.
+ * coasts the motor and warns once. Slot 0 only.
  *
- * <p>Not one thread-safe object: one thread sets requests and steps it (the sim clock runs them in
- * turn).
+ * <p>Not thread-safe: one thread sets requests and steps it.
  *
  * <p>Index: {@link #configure} | {@link #setControl} | {@link #update} | closed loop | getters
  */
@@ -57,7 +53,6 @@ public final class TalonFXModel {
     private final MotorModel motor;
     private final MotionMagicExpoProfile profile = new MotionMagicExpoProfile();
 
-    // Config, copied from TalonFXConfiguration (Phoenix's names).
     private boolean brakeNeutral;
     private double rotorPerMechanism = 1;
     private boolean continuousWrap;
@@ -67,7 +62,7 @@ public final class TalonFXModel {
     private double peakForwardVoltage = 16, peakReverseVoltage = -16;
     private double statorLimit = Double.POSITIVE_INFINITY;
 
-    // The request, copied out of the ControlRequest when it is set, as the firmware does.
+    // Copied out of the ControlRequest when it is set, as the firmware does.
     private Kind kind = Kind.NEUTRAL;
     private boolean torqueOutput;
     private double output; // V, duty cycle or A for open loop
@@ -75,18 +70,13 @@ public final class TalonFXModel {
     private boolean expoStarted;
     private String unsupported;
 
-    // State.
     private boolean enabled;
     private boolean wasActive;
     private double position, velocity; // mechanism rotations, rps
     private double integral, lastVelocityError;
     private boolean velocityErrorSeeded;
-    private double statorAmps, motorVolts, closedLoopError;
+    private double statorAmps, motorVolts;
 
-    /**
-     * @param name for warnings, e.g. "Drive0"
-     * @param motor the motor this TalonFX drives (Kraken X60, Falcon 500...)
-     */
     public TalonFXModel(String name, MotorModel motor) {
         this.name = name;
         this.motor = motor;
@@ -189,7 +179,7 @@ public final class TalonFXModel {
         this.enabled = enabled;
     }
 
-    /** A reboot: the request is forgotten until the robot sends the next one. */
+    /** A reboot. The request is forgotten until the robot sends the next one. */
     public void reboot() {
         kind = Kind.NEUTRAL;
         integral = 0;
@@ -197,8 +187,6 @@ public final class TalonFXModel {
     }
 
     /**
-     * One control step.
-     *
      * @param rotorRotations rotor position (rotations, mechanism direction)
      * @param rotorRps rotor velocity (rps, mechanism direction)
      * @param batteryVolts supply voltage now (V)
@@ -221,7 +209,6 @@ public final class TalonFXModel {
             expoStarted = false;
         }
         wasActive = active;
-        closedLoopError = 0;
         double amps;
         switch (k) {
             case COAST -> {
@@ -265,7 +252,6 @@ public final class TalonFXModel {
             lastVelocityError = e;
             p = kP * e;
             errorForI = e;
-            closedLoopError = e;
         } else {
             double e = refPos - position;
             if (continuousWrap) {
@@ -274,7 +260,6 @@ public final class TalonFXModel {
             p = kP * e;
             d = kD * (refVel - velocity);
             errorForI = e;
-            closedLoopError = e;
         }
         double ff = kV * refVel + kA * refAcc + kS * Math.signum(refVel) + feedForward;
         double next = integral + errorForI * dt;
@@ -282,7 +267,7 @@ public final class TalonFXModel {
         double lo = torqueOutput ? peakReverseTorque : peakReverseVoltage;
         double hi = torqueOutput ? peakForwardTorque : peakForwardVoltage;
         if (out > hi || out < lo) {
-            out = Math.max(lo, Math.min(hi, out)); // saturated: hold the integral
+            out = Math.max(lo, Math.min(hi, out)); // saturated, so hold the integral
         } else {
             integral = next;
         }
@@ -321,11 +306,6 @@ public final class TalonFXModel {
     /** Commanded motor voltage from the last step (V); torque modes give only the I R part. */
     public double motorVoltage() {
         return motorVolts;
-    }
-
-    /** Closed-loop error from the last step (rotations or rps). */
-    public double closedLoopError() {
-        return closedLoopError;
     }
 
     /** Name of a request this model does not run, or null. */

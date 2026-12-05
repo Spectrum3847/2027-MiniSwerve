@@ -1,9 +1,6 @@
 package frc.spectrumLib.swerve;
 
-/**
- * Slow-changing drivetrain readings, read on the main thread at a low rate. Names follow Phoenix's
- * status signals (StatorCurrent, SupplyCurrent, DeviceTemp). Arrays are per module, FL FR BL BR.
- */
+/** Slow-changing readings, read on the main thread. Arrays are per module, FL FR BL BR. */
 public final class SwerveHealth {
     public final boolean[] driveConnected;
     public final boolean[] steerConnected;
@@ -11,92 +8,67 @@ public final class SwerveHealth {
     public boolean pigeonConnected;
 
     /**
-     * The robot's tilt from the Pigeon (rad), in WPILib's {@code Rotation3d} convention: roll about
-     * forward (positive: left side up), pitch about left (positive: nose down). 0 while {@link
-     * #tiltOk} is false.
+     * Tilt from the Pigeon (rad), WPILib {@code Rotation3d} convention: roll about forward
+     * (positive: left side up), pitch about left (positive: nose down). 0 while {@link #tiltOk} is
+     * false.
      */
     public double roll;
 
     public double pitch;
 
-    /** The Pigeon is connected and all four quaternion signals read OK, so roll and pitch hold. */
+    /** Pigeon connected and all four quaternion signals OK. */
     public boolean tiltOk;
 
-    /** Each device took its config (at boot, or on a later background retry). */
     public final boolean[] driveConfigured;
 
     public final boolean[] steerConfigured;
     public final boolean[] encoderConfigured;
 
-    /**
-     * Each steer motor is fusing its CANcoder: no FusedSensorOutOfSync or RemoteSensorDataInvalid
-     * fault. False means the absolute angle is no longer trusted.
-     */
+    /** No FusedSensorOutOfSync or RemoteSensorDataInvalid fault. False: angle is not trusted. */
     public final boolean[] fusedOk;
 
-    /**
-     * Each steer motor's FusedSensorOutOfSync fault: its rotor and its CANcoder disagree by more
-     * than the fused sensor allows (gear or belt skip, slop, a moved magnet). Part of {@link
-     * #fusedOk}.
-     */
+    /** FusedSensorOutOfSync: rotor and CANcoder disagree (gear or belt skip, moved magnet). */
     public final boolean[] fusedOutOfSync;
 
-    /**
-     * Each steer motor's RemoteSensorDataInvalid fault: its CANcoder's frames are not arriving or
-     * are bad (CAN wiring, bus load, CANcoder reboot). Part of {@link #fusedOk}.
-     */
+    /** RemoteSensorDataInvalid: CANcoder frames missing or bad (wiring, bus load, reboot). */
     public final boolean[] remoteSensorInvalid;
 
-    /** Each CANcoder's magnet is readable (no BadMagnet fault). */
     public final boolean[] magnetOk;
 
-    /**
-     * Each CANcoder's magnet health, Phoenix's MagnetHealthValue names: "Magnet_Green" (good),
-     * "Magnet_Orange" (weak or wobbling: still used), "Magnet_Red" (bad), "Magnet_Invalid"
-     * (unknown).
-     */
+    /** Phoenix MagnetHealthValue names; "Magnet_Orange" (weak) is still used. */
     public final String[] magnetHealth;
 
-    /** The bus is a CANivore (CAN FD) and controls and signals use Phoenix timesync. */
+    /** CANivore bus with Phoenix timesync. */
     public boolean timesync;
 
-    /** Device reboots detected since boot (any drivetrain device). */
     public long deviceResets;
 
-    /**
-     * Reboots of each steer motor detected since boot. A count, not a flag: a reboot that is
-     * noticed and reconfigured between two health readings still shows.
-     */
+    /** Steer motor reboots since boot. A count, so a reboot between two readings still shows. */
     public final long[] steerResets;
 
-    /** Signal update rates are set on every device (false right after a reboot, until redone). */
+    /** False after a reboot until the rates are set again. */
     public boolean signalsSet = true;
 
-    /** The drive motors are in brake (false: coast), as last applied. */
+    /** Brake (false: coast), as last applied. */
     public boolean driveBrake = true;
 
-    /** The steer motors are in brake (false: coast), as last applied. */
     public boolean steerBrake = true;
 
-    /** Each steer motor's sticky faults since boot, bits as SwerveStickyFaults.STEER_BITS. */
+    /** Bits as SwerveStickyFaults.STEER_BITS. */
     public final long[] steerSticky;
 
-    /** Each CANcoder's sticky faults since boot, bits as SwerveStickyFaults.ENCODER_BITS. */
+    /** Bits as SwerveStickyFaults.ENCODER_BITS. */
     public final long[] encoderSticky;
 
-    /** Result of clearing the sticky faults at boot (Phoenix StatusCode name; "not run" in sim). */
+    /** Phoenix StatusCode name of the boot clear; "not run" in sim. */
     public String stickyClear = "not run";
 
-    /** Firmware version of each drive motor, read at boot ("major.minor.bugfix.build"). */
+    /** Firmware versions, read at boot ("major.minor.bugfix.build"). */
     public final String[] driveFirmware;
 
-    /** Firmware version of each steer motor, read at boot. */
     public final String[] steerFirmware;
-
-    /** Firmware version of each CANcoder, read at boot. */
     public final String[] encoderFirmware;
 
-    /** Firmware version of the Pigeon, read at boot. */
     public String pigeonFirmware = "unknown";
 
     /** Amps. */
@@ -111,10 +83,10 @@ public final class SwerveHealth {
 
     public final double[] steerDeviceTemp;
 
-    /** Volts at the drive motors: the highest among connected drive motors, 0 if none. */
+    /** Volts: the highest among connected drive motors, 0 if none. */
     public double supplyVoltage;
 
-    /** Volts at each motor, per module: differences show voltage drop in the wiring to a motor. */
+    /** Volts at each motor; differences show wiring voltage drop. */
     public final double[] driveSupplyVoltage;
 
     public final double[] steerSupplyVoltage;

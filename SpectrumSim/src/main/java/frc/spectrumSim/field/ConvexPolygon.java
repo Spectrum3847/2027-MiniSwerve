@@ -1,15 +1,14 @@
 package frc.spectrumSim.field;
 
 /**
- * A convex outline on the field floor (field frame, meters, vertices counter-clockwise): a wall, a
- * field element's footprint, or a robot's bumpers. Robot outlines move; {@link #setBox} rewrites
- * the vertices in place so no step allocates.
+ * A convex outline on the field floor (field frame, meters, vertices counter-clockwise). {@link
+ * #setBox} rewrites the vertices in place so no step allocates.
  */
 public final class ConvexPolygon {
     final double[] x;
     final double[] y;
 
-    // Corner offsets for setBox, reused (one thread steps the sim).
+    // Reused by setBox; one thread steps the sim.
     private final double[] cornerX = new double[4];
     private final double[] cornerY = new double[4];
 
@@ -28,9 +27,6 @@ public final class ConvexPolygon {
         }
     }
 
-    /**
-     * A box of {@code length} by {@code width}, centered at (cx, cy), turned by {@code heading}.
-     */
     public static ConvexPolygon box(
             double cx, double cy, double length, double width, double heading) {
         var p = new ConvexPolygon(0, 0, 1, 0, 1, 1, 0, 1);
@@ -38,7 +34,6 @@ public final class ConvexPolygon {
         return p;
     }
 
-    /** Moves a four-vertex box in place (a robot's bumpers each step). */
     public void setBox(double cx, double cy, double length, double width, double heading) {
         double c = Math.cos(heading), s = Math.sin(heading);
         double hl = length / 2, hw = width / 2;

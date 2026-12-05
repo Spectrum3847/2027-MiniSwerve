@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.simulation.DriverStationSim;
 
-/** The deterministic drivetrain sim: it steers and drives, repeats exactly, and honors faults. */
+/** The deterministic drivetrain sim steers and drives, repeats exactly, and honors faults. */
 class SwerveIOSimTest {
     private static final double H = 0.1778;
 
@@ -50,9 +50,7 @@ class SwerveIOSimTest {
                 20);
     }
 
-    /**
-     * Runs a steer-then-drive sequence; returns module 0's angle and the true x after each step.
-     */
+    /** Runs steer-then-drive; returns module 0's angle and the true x after each step. */
     private static double[] drive(boolean steerVoltage, SimFaults faults) {
         HAL.initialize();
         DriverStationSim.setEnabled(true);

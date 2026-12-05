@@ -46,7 +46,7 @@ class SwerveThreadGuardsTest {
         for (int i = 0; i <= limit; i++) {
             assertSame(drive, t.freshRequest());
         }
-        // ...then a stop, counted, until the main loop speaks again.
+        // ...then a stop, counted, until the main loop sends a request again.
         DriveRequest stale = t.freshRequest();
         assertEquals(DriveRequest.Mode.VELOCITY, stale.mode());
         assertEquals(0.0, stale.vx(), 0.0);

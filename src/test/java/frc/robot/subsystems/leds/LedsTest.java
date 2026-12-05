@@ -41,7 +41,7 @@ class LedsTest {
     void lowBatteryTakesTheStripOnlyWhileDisabled() {
         assertEquals(Strip.LOW_BATTERY, strip(false, true, false, false, false, true));
         assertEquals(Strip.LOW_BATTERY, strip(false, false, false, false, false, true));
-        // Enabled: the driver still sees the mode; the ends carry the battery.
+        // Enabled. The driver still sees the mode, and the ends carry the battery.
         assertEquals(Strip.TELEOP, strip(false, true, true, false, false, true));
         assertEquals(Ends.LOW_BATTERY, Leds.ends(0, 1, true, Strip.TELEOP));
         assertEquals(Ends.NONE, Leds.ends(0, 1, true, Strip.LOW_BATTERY));
@@ -98,7 +98,7 @@ class LedsTest {
         // No end LEDs: the mode keeps the whole strip, warning or not.
         assertArrayEquals(
                 new String[] {"SINGLE_FADE 0+16", "STROBE 0+0", "STROBE 16+0"}, shown(16, 0, 1));
-        // End LEDs never take the whole strip: at least one LED is left for the mode.
+        // End LEDs never take the whole strip. At least one LED is left for the mode.
         assertArrayEquals(
                 new String[] {"SINGLE_FADE 2+1", "STROBE 0+2", "STROBE 3+2"}, shown(5, 64, 1));
         assertArrayEquals(

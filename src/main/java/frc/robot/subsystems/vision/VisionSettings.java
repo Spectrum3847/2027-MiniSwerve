@@ -9,25 +9,20 @@ import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Transform3d;
 
 /**
- * Cameras: which are on the robot and where each is mounted. Mounts are calibration (Robot
- * Settings, logged), measured from the robot's center on the floor: x forward, y left, z up, then
- * roll, pitch (up is negative in WPILib: nose-up is a negative pitch), yaw. MiniSwerve has no
- * cameras yet: they are off on the robot and on in sim, at placeholder mounts.
+ * Which cameras exist and where each is mounted. Mounts are measured from the robot's center on the
+ * floor: x forward, y left, z up, then roll, pitch (nose-up is negative in WPILib), yaw. No cameras
+ * are mounted yet: off on the robot, on in sim, at placeholder mounts.
  */
 public final class VisionSettings {
     private VisionSettings() {}
 
-    /**
-     * The field: where the AprilTags are. The 2026 AndyMark field (what the coprocessor uses by
-     * default) until the 2027 field is released.
-     */
+    /** AprilTag field: the 2026 AndyMark field (coprocessor default) until 2027's is released. */
     public static final org.wpilib.fields.Fields FIELD =
             org.wpilib.fields.Fields.FRC_2026_REBUILT_ANDY_MARK;
 
     /** Camera names: their NetworkTables topics and log keys. */
     private static final String[] CAMERAS = {"front", "back"};
 
-    /** One camera's settings. */
     public record Camera(
             String name,
             BooleanSetting enabled,
@@ -49,7 +44,7 @@ public final class VisionSettings {
         }
     }
 
-    /** Builds each camera's settings (boot, after RobotSettings.start). */
+    /** Call at boot, after RobotSettings.start. */
     public static Camera[] cameras() {
         Camera[] out = new Camera[CAMERAS.length];
         double[][] mount = { // placeholders: x, y, z (m), roll, pitch, yaw (deg)
@@ -61,8 +56,6 @@ public final class VisionSettings {
             out[i] =
                     new Camera(
                             CAMERAS[i],
-                            // The camera is mounted and sending frames (off on the robot until
-                            // cameras are mounted; on in sim).
                             g.bool("enabled", RunMode.CURRENT != RunMode.Mode.REAL),
                             g.number("x", m[0], "m", -1, 1),
                             g.number("y", m[1], "m", -1, 1),

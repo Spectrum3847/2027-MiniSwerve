@@ -29,10 +29,8 @@ import org.wpilib.driverstation.Gamepad;
 public final class Pilot {
     private static final SettingGroup G = RobotSettings.group("pilot");
 
-    /** Stick deadband, as a fraction of full travel. */
     private static final DoubleSetting DEADBAND = G.number("stickDeadband", 0.08, "", 0, 0.3);
 
-    /** Slow mode scale on translation and rotation. */
     private static final DoubleSetting SLOW = G.number("slowScale", 0.35, "", 0.05, 1);
 
     private final CommandGamepad pad = new CommandGamepad(0);
@@ -47,7 +45,6 @@ public final class Pilot {
         gamepad.setRightXDeadband(0);
         gamepad.setRightYDeadband(0);
         swerve.setTeleopInputs(this::driverForward, this::driverLeft, this::turn);
-        // Pilot buttons act only in teleop; autos and utilities own the robot otherwise.
         Trigger teleop = RobotModeTriggers.teleop();
         teleop.and(pad.faceLeft()).whileTrue(swerve.hold(Swerve.State.X_LOCK, "pilotXLock"));
         teleop.and(pad.back())
@@ -73,12 +70,7 @@ public final class Pilot {
         return gamepad.getRightBumperButton() ? slow : 1.0;
     }
 
-    /**
-     * One axis of the left stick after a radial deadband and squaring of the stick's magnitude.
-     *
-     * @param axis this axis
-     * @param other the other axis
-     */
+    /** One left-stick axis after a radial deadband and squaring of the stick's magnitude. */
     private double radial(double axis, double other) {
         double mag = Math.hypot(axis, other);
         if (mag <= deadband) {

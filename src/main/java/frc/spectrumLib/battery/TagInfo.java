@@ -12,12 +12,12 @@ import java.util.HexFormat;
  */
 public record TagInfo(byte[] uid, int atqa, int sak, String name) {
 
-    /** UID as upper-case hex with no separators, e.g. {@code D7A89B9E}. This is the battery key. */
+    /** Upper-case hex, no separators: the battery key. */
     public String uidHex() {
         return HexFormat.of().withUpperCase().formatHex(uid);
     }
 
-    /** NTAG21x / Ultralight: the tags whose memory {@link Pn532} can read without a key. */
+    /** NTAG21x / Ultralight, readable without a key. */
     public boolean isNtag() {
         return sak == 0x00 && uid.length == 7;
     }
@@ -26,7 +26,7 @@ public record TagInfo(byte[] uid, int atqa, int sak, String name) {
         return new TagInfo(uid, atqa, sak, newName);
     }
 
-    /** Best-guess tag family from ATQA/SAK, for the test printout only. */
+    /** Best guess from ATQA/SAK, for printouts only. */
     public String typeName() {
         if (sak == 0x08 && uid.length == 4) return "MIFARE Classic 1K";
         if (sak == 0x18) return "MIFARE Classic 4K";

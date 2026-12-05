@@ -1,10 +1,10 @@
 package frc.spectrumLib.leds;
 
 /**
- * The SpectrumShine board's CAN protocol: API numbers, frame layouts, fault bits. A copy of the
- * SpectrumShine repo's {@code firmware/src/proto.h} (and the config keys in {@code app.c}); change
- * both together. Frames are classic CAN, 8 bytes, little-endian, on FRC-style 29-bit ids: device
- * type 10 (miscellaneous), manufacturer 8 (team use), which are WPILib {@code CAN}'s defaults.
+ * The SpectrumShine board's CAN protocol: a copy of the SpectrumShine repo's {@code
+ * firmware/src/proto.h} (and the config keys in {@code app.c}); change both together. Frames are
+ * classic CAN, 8 bytes, little-endian, on FRC 29-bit ids: device type 10, manufacturer 8 (WPILib
+ * {@code CAN}'s defaults).
  *
  * <p>Index: API numbers | config keys | fault bits | {@link #packAnimation} | {@link #packColors} |
  * {@link #packConfig} | {@link #packTime} | {@link #faultNames}
@@ -15,13 +15,11 @@ public final class ShineProtocol {
     /** Every board acts on frames sent to this device id. */
     public static final int BROADCAST_ID = 63;
 
-    /** Slots per board; higher slots draw over lower ones. */
     public static final int SLOTS = 8;
 
-    /** LEDs a board can drive, both outputs together. */
     public static final int MAX_LEDS = 512;
 
-    // ---- robot -> board ----
+    // ---- robot to board ----
     /** + slot: animation, flags, start, length, speed, brightness. */
     public static final int API_SLOT_ANIM = 0x010;
 
@@ -37,7 +35,7 @@ public final class ShineProtocol {
     /** Asks for {@link #API_VERSION}. */
     public static final int API_PING = 0x052;
 
-    // ---- board -> robot ----
+    // ---- board to robot ----
     /** Faults, sticky faults, what limits current, temperature, output scale, flags. */
     public static final int API_STATUS = 0x100;
 
@@ -64,7 +62,7 @@ public final class ShineProtocol {
     /** At least one slot is running an animation. */
     public static final int FLAG_ANY_SLOT = 0x08;
 
-    /** Fault bit names, bit 0 first (proto.h {@code F_*}). */
+    /** Bit 0 first (proto.h {@code F_*}). */
     private static final String[] FAULTS = {
         "BatteryLow",
         "BatteryDim",
@@ -81,13 +79,11 @@ public final class ShineProtocol {
     };
 
     /**
-     * Faults that mean the board, its strip or its wiring needs attention: 5 V rail sag, over
-     * current, over temperature, heat budget, no crystal. Not the battery ones (the robot has its
-     * own battery check) and not the notes about the last reset.
+     * Faults that mean the board, strip or wiring needs attention. Not the battery ones (the robot
+     * has its own battery check) nor the notes about the last reset.
      */
     public static final int FAULTS_BOARD = (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7);
 
-    /** Fills an 8-byte animation frame for {@link #API_SLOT_ANIM} + slot. */
     public static void packAnimation(
             byte[] out, LedPattern pattern, int start, int length, int brightness) {
         out[0] = (byte) pattern.animation().id;
@@ -100,7 +96,6 @@ public final class ShineProtocol {
         out[7] = (byte) Math.max(0, Math.min(255, brightness));
     }
 
-    /** Fills an 8-byte color frame for {@link #API_SLOT_COLOR} + slot. */
     public static void packColors(byte[] out, LedPattern pattern) {
         LedColor a = pattern.color1();
         LedColor b = pattern.color2();
@@ -114,7 +109,6 @@ public final class ShineProtocol {
         out[7] = (byte) pattern.param();
     }
 
-    /** Fills an 8-byte frame for {@link #API_SET_CONFIG}. */
     public static void packConfig(byte[] out, int key, int value) {
         out[0] = (byte) key;
         out[1] = 0;
@@ -125,24 +119,21 @@ public final class ShineProtocol {
         }
     }
 
-    /** Fills an 8-byte frame for {@link #API_TIME_SYNC}. */
     public static void packTime(byte[] out, long micros) {
         for (int i = 0; i < 8; i++) {
             out[i] = (byte) (micros >>> (8 * i));
         }
     }
 
-    /** An unsigned 16-bit little-endian value at {@code at}. */
     public static int u16(byte[] data, int at) {
         return (data[at] & 0xFF) | (data[at + 1] & 0xFF) << 8;
     }
 
-    /** An unsigned 32-bit little-endian value at {@code at}. */
     public static long u32(byte[] data, int at) {
         return u16(data, at) | (long) u16(data, at + 2) << 16;
     }
 
-    /** The names of the set fault bits, space-separated, "" for none. Allocates: not per loop. */
+    /** Space-separated. Allocates: not per loop. */
     public static String faultNames(int faults) {
         StringBuilder s = new StringBuilder();
         for (int bit = 0; bit < 16; bit++) {

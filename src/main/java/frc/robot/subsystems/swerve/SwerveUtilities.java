@@ -7,12 +7,7 @@ import frc.spectrumLib.swerve.SwerveInputs;
 import frc.spectrumLib.swerve.WheelRadiusCharacterizer;
 import org.littletonrobotics.junction.Logger;
 
-/**
- * The drivetrain's housekeeping beside driving: brake/coast on disable and wheel-radius
- * measurement. Kept out of {@link Swerve} so that file stays about driving.
- *
- * <p>Main thread; decisions use logged inputs only.
- */
+/** Drivetrain housekeeping beside driving: brake/coast on disable, wheel radius, firmware check. */
 final class SwerveUtilities {
     private final SwerveIO io;
     private final boolean coastOnDisable = SwerveSettings.COAST_ON_DISABLE.get();
@@ -33,11 +28,7 @@ final class SwerveUtilities {
             new frc.spectrumLib.telemetry.Alert(
                     "Swerve firmware", frc.spectrumLib.telemetry.Alert.Level.MEDIUM);
 
-    /**
-     * Once, when the first health reading has the boot firmware versions: every TalonFX should be
-     * on one version and every CANcoder on one, so a missed update or a swapped-in spare shows
-     * before a match.
-     */
+    /** Once, on the first health reading with firmware versions: flags mismatched devices. */
     private void checkFirmware(SwerveInputs inputs) {
         var h = inputs.health;
         if (firmwareProblems.length == 0 && !"unknown".equals(h.driveFirmware[0])) {
@@ -65,12 +56,11 @@ final class SwerveUtilities {
                 firmwareAlert.set(true);
             }
         }
-        // Firmware problems found at boot (one line each; "none" when all match), empty until
-        // the versions have been read.
+        // One line per problem; "none" when all match, empty until read.
         Logger.recordOutput("Swerve/Firmware/Problems", firmwareProblems);
     }
 
-    /** Seconds of spinning before the wheel-radius measurement starts. */
+    /** Spin time before the wheel-radius measurement starts (s). */
     private static final double SETTLE_SECONDS = 1.0;
 
     SwerveUtilities(SwerveIO io, double[] mx, double[] my) {
@@ -78,12 +68,7 @@ final class SwerveUtilities {
         radius = new WheelRadiusCharacterizer(mx, my);
     }
 
-    /**
-     * Once per main loop, after inputs.
-     *
-     * @param enabled the robot is enabled (Driver Station input)
-     * @param characterizing the wheel-radius state is active this loop
-     */
+    /** Once per main loop, after inputs. */
     void update(SwerveInputs inputs, boolean enabled, boolean characterizing, double dt) {
         double fastest = 0;
         if (inputs.count > 0) {
@@ -102,15 +87,13 @@ final class SwerveUtilities {
             brakeRequested = brake;
             sinceBrakeRequest = 0;
         }
-        // Drive and steer motors should brake (false: coast); Health/DriveBrake and
-        // Health/SteerBrake are what was applied.
+        // Wanted; Health/DriveBrake and Health/SteerBrake are what was applied.
         Logger.recordOutput("Swerve/DriveBrakeWanted", brake);
         checkFirmware(inputs);
 
         if (characterizing) {
             characterizingFor += dt;
-            // Measure only once the spin is steady: the wheels turning to their spin angles and
-            // the ramp-up would bias the ratio (team 6328 does the same).
+            // Wait for a steady spin: wheel turn-in and ramp-up would bias the ratio.
             double yawRate =
                     inputs.count > 0 ? inputs.samples[inputs.count - 1].angularVelocityZWorld : 0;
             boolean steady =
@@ -122,9 +105,9 @@ final class SwerveUtilities {
                     radius.update(inputs.samples[s], r);
                 }
             }
-            // Measured wheel radius (m) from spinning in place; copy into swerve/wheelRadius.
+            // (m); copy into swerve/wheelRadius.
             Logger.recordOutput("Swerve/WheelRadius/Estimate", radius.estimate());
-            // Gyro turn so far in the measurement (rad).
+            // (rad)
             Logger.recordOutput("Swerve/WheelRadius/Turned", radius.turned());
         } else {
             characterizingFor = 0;

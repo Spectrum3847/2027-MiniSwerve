@@ -5,19 +5,17 @@ import java.util.function.Predicate;
 import org.littletonrobotics.junction.Logger;
 
 /**
- * One stage of the robot loop (or one optional part of boot), run so that a throw inside it cannot
- * end the robot program (AGENTS.md "Finish the match"): an exception in the battery reader, a
- * camera or a command would otherwise restart the whole robot mid-match. The throw is counted,
- * logged, raised as an alert and printed (once per distinct fault), and the loop carries on with
- * the next stage.
+ * One stage of the robot loop (or an optional part of boot), run so that a throw inside it cannot
+ * end the robot program (AGENTS.md "Finish the match"). The throw is counted, logged, alerted and
+ * printed (once per distinct fault), and the loop carries on.
  *
- * <p>Catches {@link Throwable}: a {@code StackOverflowError} or {@code NoClassDefFoundError} in one
- * stage is no more reason to stop driving than an exception.
+ * <p>Catches {@link Throwable}: a {@code StackOverflowError} or {@code NoClassDefFoundError} is no
+ * more reason to stop driving than an exception.
  *
- * <p>Main thread only. Logged under {@code Stages/<name>/}: {@code Faults}, {@code LastFault}.
+ * <p>Main thread only.
  */
 public final class LoopStage {
-    /** Sim only: makes the named stage throw, to check the robot keeps going. */
+    /** Sim only: makes the named stage throw. */
     private static volatile Predicate<String> injector;
 
     private final String name;
@@ -29,9 +27,7 @@ public final class LoopStage {
     private String lastFault = "";
     private String printed = "";
 
-    /**
-     * @param name the stage, for logs and the alert (e.g. "Vision")
-     */
+    /** {@code name} is the stage, for logs and the alert (e.g. "Vision"). */
     public LoopStage(String name) {
         this.name = name;
         faultsKey = "Stages/" + name + "/Faults";
@@ -39,16 +35,11 @@ public final class LoopStage {
         alert = new Alert("", Alert.Level.HIGH);
     }
 
-    /** Sim only: stages for which {@code shouldThrow} is true throw instead of running. */
     public static void setFaultInjector(Predicate<String> shouldThrow) {
         injector = shouldThrow;
     }
 
-    /**
-     * Runs the stage.
-     *
-     * @return false if it threw (the rest of the loop still runs)
-     */
+    /** Returns false if the stage threw. */
     public boolean run(Runnable stage) {
         boolean ok = true;
         try {
@@ -63,19 +54,17 @@ public final class LoopStage {
         }
         if (faults != loggedFaults) {
             try {
-                // Times this stage threw since boot (count).
                 Logger.recordOutput(faultsKey, faults);
-                // The last thing it threw.
                 Logger.recordOutput(lastKey, lastFault);
                 loggedFaults = faults;
             } catch (Throwable t) {
-                // Logging the fault must not become the fault.
+                // A logging failure must not escape the stage.
             }
         }
         return ok;
     }
 
-    /** Runs a boot step that makes something; null (with the fault recorded) if it threw. */
+    /** Runs a boot step; null (fault recorded) if it threw. */
     public <T> T make(java.util.function.Supplier<T> maker) {
         try {
             Predicate<String> inject = injector;
@@ -97,14 +86,13 @@ public final class LoopStage {
         } catch (Throwable inner) {
             what = t.getClass().getName();
         }
-        // Print and reword only when the fault changes: a stage that throws every loop must not
-        // flood the console or build strings at 100 Hz.
+        // Only on a new fault: a stage that throws every loop must not flood the console.
         if (!what.equals(lastFault)) {
             lastFault = what;
             try {
                 alert.setText(name + " failed, robot still running: " + what);
             } catch (Throwable inner) {
-                // The alert is a report, not the work.
+                // A failed alert must not fail the stage.
             }
         }
         if (!what.equals(printed)) {
@@ -123,12 +111,10 @@ public final class LoopStage {
         }
     }
 
-    /** Times this stage threw since boot. */
     public long faults() {
         return faults;
     }
 
-    /** The last thing it threw, or "" if nothing. */
     public String lastFault() {
         return lastFault;
     }

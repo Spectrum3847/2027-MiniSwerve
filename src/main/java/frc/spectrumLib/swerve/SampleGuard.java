@@ -1,20 +1,16 @@
 package frc.spectrumLib.swerve;
 
 /**
- * Catches readings that jump farther in one sample than the robot can move, and marks them stale
- * for that sample, so odometry and field-relative driving never use them. A device that reboots
- * does this: a TalonFX forgets its config and reports rotor rotations (the steer reading jumps by
- * the gear ratio, and the wheel distance with it, through the coupling term), and a Pigeon 2 starts
- * its yaw again from zero. The main loop notices a reboot only on its next health check; this
- * catches the jump on the sample it happens.
+ * Marks readings stale for one sample when they jump farther than the robot can move. A rebooted
+ * TalonFX forgets its config and reports rotor rotations (steer and, through coupling, distance
+ * jump by the gear ratio), and a Pigeon 2 restarts yaw from zero; the main loop would only notice
+ * at its next health check.
  *
- * <p>A module marked stale is re-primed by odometry on its next fresh sample; a gyro marked stale
- * leaves heading to the wheels for that sample, which moves the gyro offset to the new yaw.
+ * <p>A stale module is re-primed by odometry on its next fresh sample; a stale gyro leaves heading
+ * to the wheels for that sample.
  *
- * <p>Driver and vision resets are untouched: seedFieldCentric and pose resets move odometry's
- * offsets and the pose estimator, never the raw device readings this checks. Keep it that way: code
- * that sets a device's position or yaw ({@code setYaw}, {@code setPosition}) would be rejected here
- * for one sample and must instead go through odometry's reset.
+ * <p>Resets must never change the raw device readings this checks: code that calls {@code setYaw}
+ * or {@code setPosition} would be rejected for a sample and must go through odometry's reset.
  *
  * <p>Swerve thread, on each raw sample before it is used or queued, so the logged sample (and
  * replay) already has the result. Allocation-free.
@@ -32,7 +28,7 @@ public final class SampleGuard {
     private boolean yawJumped;
     private volatile long rejected;
 
-    /** Extra room per sample over the physical limit (m, rad): jitter and latency compensation. */
+    // Room over the physical limit (m, rad) for jitter and latency compensation.
     private static final double DISTANCE_SLACK = 0.01;
 
     private static final double ANGLE_SLACK = 0.1;
@@ -59,15 +55,12 @@ public final class SampleGuard {
         lastAngle = new double[modules];
     }
 
-    /**
-     * Checks one raw sample against the last, clearing moduleOk or gyroOk where a reading jumped.
-     */
+    /** Clears moduleOk or gyroOk where a reading jumped since the last sample. */
     @SuppressWarnings("NonAtomicVolatileUpdate") // one writer: the swerve thread
     public void check(SwerveSample s) {
         boolean first = Double.isNaN(lastTimestamp);
-        // Readings are latency-compensated to when they were read, so a late read moves them
-        // further than the capture gap says: allow the larger of the capture and read gaps,
-        // never less than one period (capture times can shift when a device goes quiet).
+        // Readings are latency-compensated, so a late read moves them further than the capture gap
+        // says: allow the larger of capture and read gaps, at least one period.
         long now = System.nanoTime();
         double dt =
                 first
@@ -86,10 +79,9 @@ public final class SampleGuard {
                             || Math.abs(SwerveMath.angleModulus(s.angle[i] - lastAngle[i]))
                                     > maxSteerRate * dt + ANGLE_SLACK)) {
                 s.moduleOk[i] = false;
-                rejected = rejected + 1; // one writer: this thread
+                rejected = rejected + 1;
             }
-            // Compare the next sample with this raw reading: after a reset the new readings are
-            // consistent with each other, so only the jump itself is rejected.
+            // After a reset the new readings agree with each other, so only the jump is rejected.
             lastDistance[i] = s.distance[i];
             lastAngle[i] = s.angle[i];
         }
@@ -105,12 +97,11 @@ public final class SampleGuard {
         lastTimestamp = s.timestamp;
     }
 
-    /** The gyro's yaw jumped on the last checked sample (a Pigeon reboot). */
+    /** Yaw jumped on the last checked sample (a Pigeon reboot). */
     public boolean yawJumped() {
         return yawJumped;
     }
 
-    /** Readings rejected as jumps, since boot. */
     public long rejected() {
         return rejected;
     }

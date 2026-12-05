@@ -1,14 +1,9 @@
 package frc.spectrumLib.swerve;
 
 /**
- * Allocation-free swerve kinematics on plain arrays, for the 250 Hz swerve thread.
- *
- * <p>WPILib's kinematics returns new arrays and objects on every call; at 250 Hz that is garbage
- * the robot does not need. Everything here writes into arrays the caller owns. Angles are radians,
- * counterclockwise positive; module positions are meters from the robot center, +x forward, +y
- * left.
- *
- * <p>Names match WPILib's so nothing has to be relearned; the difference is arrays in, arrays out.
+ * Allocation-free swerve kinematics on plain arrays, for the 250 Hz swerve thread: WPILib's math
+ * and names, but everything writes into arrays the caller owns. Angles are radians, CCW positive;
+ * module positions are meters from the robot center, +x forward, +y left.
  *
  * <p>Index: {@link #discretize} | {@link #toSwerveModuleVelocities} | {@link
  * #desaturateWheelVelocities} | {@link #optimize} | {@link #cosineScale} | {@link
@@ -18,9 +13,8 @@ public final class SwerveMath {
     private SwerveMath() {}
 
     /**
-     * Corrects a chassis velocity for the robot rotating during one control period, so driving and
-     * turning at once does not drift sideways. Same math as WPILib's {@code
-     * ChassisVelocities.discretize}.
+     * WPILib's {@code ChassisVelocities.discretize}: corrects for the robot rotating during one
+     * period, so driving and turning at once does not drift sideways.
      *
      * @param out receives {vx, vy, omega}
      */
@@ -40,11 +34,8 @@ public final class SwerveMath {
     }
 
     /**
-     * WPILib's {@code SwerveDriveKinematics.toSwerveModuleVelocities}: robot-relative chassis
-     * velocity to each module's wheel speed and direction.
+     * WPILib's {@code toSwerveModuleVelocities}, robot-relative.
      *
-     * @param mx module x positions (m)
-     * @param my module y positions (m)
      * @param speed receives each wheel's speed (m/s, never negative)
      * @param angle receives each wheel's direction (rad); unchanged where the speed is zero
      */
@@ -67,8 +58,7 @@ public final class SwerveMath {
     }
 
     /**
-     * WPILib's {@code desaturateWheelVelocities}: scales every wheel speed down together so none
-     * exceeds {@code max}, keeping the direction of travel.
+     * WPILib's {@code desaturateWheelVelocities}.
      *
      * @return the scale applied, 1 when nothing was over
      */
@@ -88,9 +78,8 @@ public final class SwerveMath {
     }
 
     /**
-     * WPILib's {@code SwerveModuleVelocity.optimize}: turn each module the short way. If the target
-     * is more than 90 degrees from where the module points, aim the opposite way and drive
-     * backwards.
+     * WPILib's {@code SwerveModuleVelocity.optimize}: a target more than 90 degrees away is aimed
+     * the opposite way and driven backwards.
      *
      * @param velocity wheel velocities, rewritten (may become negative)
      * @param angle wheel directions, rewritten
@@ -105,10 +94,7 @@ public final class SwerveMath {
         }
     }
 
-    /**
-     * WPILib's {@code SwerveModuleVelocity.cosineScale}: scale each wheel velocity by the cosine of
-     * how far the module still has to turn, so a module mid-turn does not push the robot sideways.
-     */
+    /** WPILib's {@code SwerveModuleVelocity.cosineScale}. */
     public static void cosineScale(double[] velocity, double[] angle, double[] current) {
         for (int i = 0; i < velocity.length; i++) {
             velocity[i] *= Math.max(0.0, Math.cos(angle[i] - current[i]));
@@ -116,9 +102,8 @@ public final class SwerveMath {
     }
 
     /**
-     * WPILib's {@code toChassisVelocities}, least squares: chassis motion from module motions, the
-     * inverse of {@link #toSwerveModuleVelocities} when the wheels disagree slightly (slip, noise).
-     * Works for velocities or for displacements over one sample.
+     * WPILib's {@code toChassisVelocities}, least squares, for velocities or for displacements over
+     * one sample.
      *
      * @param dx each module's motion along robot x
      * @param dy each module's motion along robot y
@@ -131,11 +116,10 @@ public final class SwerveMath {
     }
 
     /**
-     * {@link #toChassisVelocities(double[], double[], double[], double[], double[])} using only
-     * some modules: a module with weight 0 (a dead drive motor, an untrusted angle) is left out.
-     * Two good modules still determine x, y and rotation.
+     * {@link #toChassisVelocities(double[], double[], double[], double[], double[])} leaving out
+     * modules with weight 0. Two good modules still determine x, y and rotation.
      *
-     * @param weight per-module weight, 0 or 1 (1 use, 0 skip), or null for all
+     * @param weight per-module weight, 0 or 1, or null for all
      * @param residual receives each module's disagreement with the fit (m), or null
      * @return RMS disagreement of the used modules, or NaN if fewer than two were used
      */
@@ -158,13 +142,12 @@ public final class SwerveMath {
             out[2] = 0;
             return Double.NaN;
         }
-        // Normal equations for rows [1, 0, -y], [0, 1, x]; positions are centered, so for a
-        // symmetric robot the sums vanish, but solving the 3x3 keeps any layout correct.
+        // Normal equations for rows [1, 0, -y], [0, 1, x]; the full 3x3 keeps any layout correct.
         double sx = 0, sy = 0, sr = 0, bx = 0, by = 0, bw = 0;
         for (int i = 0; i < n; i++) {
             double w = weight == null ? 1 : weight[i];
             if (w == 0) {
-                continue; // skipped, so a NaN reading from a dead module cannot poison the sums
+                continue; // a NaN from a dead module must not poison the sums
             }
             sx += w * mx[i];
             sy += w * my[i];
@@ -174,7 +157,6 @@ public final class SwerveMath {
             bw += w * (-my[i] * dx[i] + mx[i] * dy[i]);
         }
         double a00 = used, a02 = -sy, a11 = used, a12 = sx, a22 = sr;
-        // Solve [[a00,0,a02],[0,a11,a12],[a02,a12,a22]] * v = [bx,by,bw] by elimination.
         double det = a00 * (a11 * a22 - a12 * a12) - a02 * (a02 * a11);
         double w = (a00 * a11 * bw - a02 * a11 * bx - a00 * a12 * by) / det;
         double vx = (bx - a02 * w) / a00;
@@ -197,16 +179,15 @@ public final class SwerveMath {
         return Math.sqrt(sq / used);
     }
 
-    /** WPILib's {@code MathUtil.angleModulus}: an angle wrapped to (-pi, pi]. */
+    /** WPILib's {@code MathUtil.angleModulus}: wrapped to (-pi, pi]. */
     public static double angleModulus(double radians) {
         double a = Math.IEEEremainder(radians, 2 * Math.PI);
         return a <= -Math.PI ? a + 2 * Math.PI : a;
     }
 
     /**
-     * Shares a total push and turn on the robot among the wheels that can push, each taking as
-     * little as possible (minimum-norm): the inverse of summing wheel forces. Used when a wheel
-     * cannot push, so its share of a path follower's force goes to the others.
+     * Shares a total push and turn among the wheels that can push, minimum-norm: the inverse of
+     * summing wheel forces, so a dead wheel's share of a path follower's force goes to the others.
      *
      * @param fx total force along robot x (N)
      * @param fy total force along robot y (N)
@@ -240,8 +221,7 @@ public final class SwerveMath {
         if (used < 2) {
             return false;
         }
-        // Wheel i's force is (lx - lt * y_i, ly + lt * x_i); solve the same 3x3 as
-        // toChassisVelocities for (lx, ly, lt) so the forces add up to (fx, fy, torque).
+        // Wheel i's force is (lx - lt * y_i, ly + lt * x_i); same 3x3 as toChassisVelocities.
         double a00 = used, a02 = -sy, a11 = used, a12 = sx, a22 = sr;
         double det = a00 * (a11 * a22 - a12 * a12) - a02 * (a02 * a11);
         double lt = (a00 * a11 * torque - a02 * a11 * fx - a00 * a12 * fy) / det;

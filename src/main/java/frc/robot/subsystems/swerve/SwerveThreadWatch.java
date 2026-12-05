@@ -8,12 +8,10 @@ import org.littletonrobotics.junction.Logger;
 import org.wpilib.util.Alert.Level;
 
 /**
- * The main loop's watch on the swerve thread: without that thread nothing drives. If it has ended
- * it is started again (it re-plans from the measured wheels); if it is alive but not cycling, or it
- * has had to stop itself or drop a non-finite request, an alert says so.
+ * The main loop's watch on the swerve thread: restarts it if it ended (it re-plans from the
+ * measured wheels) and alerts on a stall, a self-stop or a dropped non-finite request.
  *
- * <p>Reads logged inputs, so replay shows the same alerts; only the restart itself needs hardware.
- * Logged under {@code Swerve/Thread/}: {@code Restarts}, {@code Stalled}.
+ * <p>Reads logged inputs, so replay shows the same alerts; only the restart needs hardware.
  */
 final class SwerveThreadWatch {
     /** No completed swerve cycle for this long means the thread is stuck (s). */
@@ -53,9 +51,8 @@ final class SwerveThreadWatch {
             thread.start();
             restarts++;
         }
-        // Times the swerve thread ended and was started again, since boot (count).
+        // Count since boot.
         Logger.recordOutput("Swerve/Thread/Restarts", restarts);
-        // The swerve thread has not completed a cycle for 0.25 s (bool).
         Logger.recordOutput("Swerve/Thread/Stalled", stalled);
         if (restarts != alertedRestarts) {
             alertedRestarts = restarts;

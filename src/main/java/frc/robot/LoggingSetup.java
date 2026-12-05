@@ -14,11 +14,8 @@ import org.littletonrobotics.junction.wpilog.WPILOGWriter;
 import org.wpilib.util.Alert.Level;
 
 /**
- * Starts AdvantageKit: metadata, where the log goes, and in replay where it comes from. Runs before
- * anything records an input.
- *
- * <p>Every log records the git SHA, branch and dirty flag so a replay can be matched to the code
- * that wrote it (strict replay: see docs/architecture.md).
+ * Starts AdvantageKit: metadata, log destination, and the replay source. Runs before anything
+ * records an input. Git SHA, branch and dirty flag let a replay be matched to its code.
  */
 final class LoggingSetup {
     private LoggingSetup() {}
@@ -31,7 +28,7 @@ final class LoggingSetup {
     static void start(LoggedOpModeRobot robot) {
         Logger.recordMetadata("Robot", "MiniSwerve");
         Logger.recordMetadata("ProjectName", BuildConstants.MAVEN_NAME);
-        // SystemCore has no battery-backed clock; a random id per boot tells logs apart.
+        // SystemCore has no battery-backed clock, so a random id per boot tells logs apart.
         Logger.recordMetadata("BootId", UUID.randomUUID().toString());
         Logger.recordMetadata("RunMode", RunMode.CURRENT.name());
         Logger.recordMetadata("MainLoopSeconds", Double.toString(RunMode.MAIN_LOOP_PERIOD_SECONDS));
@@ -49,8 +46,7 @@ final class LoggingSetup {
 
         switch (RunMode.CURRENT) {
             case REAL -> {
-                // The first folder that can really be written: a full or read-only stick used to
-                // mean a match with no log and nothing saying so.
+                // A full or read-only stick must not mean a match with no log.
                 boolean stick = new File("/U").isDirectory();
                 String folder =
                         stick && writable(USB_LOGS)

@@ -4,33 +4,28 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
- * The battery's NFC tag read through a PN532 reader on USB serial (CH340, {@code /dev/ttyUSB0} on
- * SystemCore), on its own low-priority daemon thread: serial I/O never runs on the main loop or the
- * swerve thread.
+ * The battery's NFC tag read through a PN532 on USB serial, on its own low-priority daemon thread:
+ * serial I/O never runs on the main loop or the swerve thread.
  *
- * <p>It reads once at boot (a tag already on the reader at power-up is found by the first read),
- * then every {@link #POLL_MILLIS} while the main loop allows it ({@code mayRead}, i.e. disabled),
- * so a swap in the pits is picked up and a match spends no USB traffic. A missing or failing reader
- * is reported as an input and retried; it never stops anything else. If the serial library's native
- * code cannot load on this machine, it says so once and retries slowly.
+ * <p>Reads once at boot, then every {@link #POLL_MILLIS} while {@code mayRead} (disabled). A
+ * missing or failing reader is reported as an input and retried; it stops nothing else.
  *
  * <p>The thread only publishes an immutable snapshot; {@link #updateInputs} copies it on the main
  * thread, where AdvantageKit logs it.
  */
 public final class BatteryTagIOSerial implements BatteryTagIO {
-    /** Time between reads while reading is allowed, and between tries to find the reader (ms). */
+    /** Between reads, and between tries to find the reader (ms). */
     static final int POLL_MILLIS = 2000;
 
-    /** Time between tries when the serial library cannot load at all (ms). */
+    /** Between tries when the serial library cannot load (ms). */
     static final int NATIVE_RETRY_MILLIS = 30_000;
 
-    /** How long one tag search waits for the reader's reply (ms). */
     private static final int READ_TIMEOUT_MILLIS = 500;
 
     /** Passive activation retries per search: keeps a read with no tag to tens of ms. */
     private static final int ACTIVATION_RETRIES = 2;
 
-    /** What the thread last saw. Immutable so the main loop never sees half an update. */
+    /** Immutable so the main loop never sees half an update. */
     private record Snapshot(
             boolean readerConnected,
             boolean tagPresent,
@@ -42,12 +37,10 @@ public final class BatteryTagIOSerial implements BatteryTagIO {
 
     private volatile Snapshot latest = new Snapshot(false, false, "", "", 0, STARTING, 0);
 
-    /** The error reported until the reader thread's first attempt finishes. */
     static final String STARTING = "starting";
 
     private volatile boolean mayRead;
 
-    /** The PN532's firmware reply from its last start, "" before one has answered. */
     private volatile String readerFirmware = "";
 
     private long lastReadNanos;
@@ -55,12 +48,11 @@ public final class BatteryTagIOSerial implements BatteryTagIO {
     private final PortOpener open;
     private long reads;
 
-    /** Opens a transport on a port (a seam for tests). */
+    /** Seam for tests. */
     interface PortOpener {
         Pn532Transport open(String port) throws Exception;
     }
 
-    /** Starts the reader thread on the first CH340 (or only USB serial) port. */
     public BatteryTagIOSerial() {
         this(SerialTransport::findReaderPort, SerialTransport::new, true);
     }
@@ -87,7 +79,7 @@ public final class BatteryTagIOSerial implements BatteryTagIO {
         inputs.reads = s.reads();
         inputs.error = s.error();
         inputs.readerFirmware = readerFirmware;
-        // Elapsed wall time, as a logged input: replay reads it back rather than recomputing it.
+        // Wall time as a logged input: replay reads it back.
         inputs.secondsSinceRead =
                 s.readNanos() == 0 ? -1 : (System.nanoTime() - s.readNanos()) * 1e-9;
     }
@@ -108,10 +100,7 @@ public final class BatteryTagIOSerial implements BatteryTagIO {
         }
     }
 
-    /**
-     * One attempt: find and open the reader, then read until it fails. Returns how long to wait
-     * before the next attempt (ms).
-     */
+    /** Finds and opens the reader, reads until it fails; returns the wait before retrying (ms). */
     int cycle() {
         Optional<String> port;
         try {

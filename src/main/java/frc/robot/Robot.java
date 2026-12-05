@@ -44,39 +44,18 @@ import org.wpilib.system.Filesystem;
 import org.wpilib.util.Alert.Level;
 
 /**
- * The robot: boots everything in order and runs one main loop with a fixed, readable order.
- *
- * <p>There is no RobotContainer. Robot owns each subsystem as a plain field and passes what a part
- * needs into its constructor; nothing is a static global.
- *
- * <p>Main loop order (100 Hz), see {@link #robotPeriodic()}:
- *
- * <ol>
- *   <li>{@link RobotLoop#next()} - loop counter
- *   <li>{@link RobotSettings#periodic()} - apply live tuning, log values (inputs)
- *   <li>{@link Swerve#updateInputs()} - drain 250 Hz samples, log, odometry
- *   <li>{@link BatteryTag#periodic} - which battery is in (NFC tag, logged inputs)
- *   <li>{@link BatteryVoltageCheck#periodic} - low-battery warning at rest
- *   <li>power distribution board (PDP) readings, logged inputs
- *   <li>vision, then localization
- *   <li>{@link OpModeLoop#run()} - the running OpMode's requests
- *   <li>{@link CommandScheduler#run()} - wanted-state requests and commands
- *   <li>{@link Swerve#applyWantedState()} - wanted state to the swerve thread
- *   <li>alerts, then {@link Leds#periodic} - the LED strip shows the mode and the alerts
- *   <li>telemetry
- * </ol>
+ * The robot: boots everything in order and runs one 100 Hz main loop ({@link #robotPeriodic()}
+ * holds the order). Robot owns each subsystem as a plain field; nothing is a static global.
  *
  * <p>Every step runs as a {@link LoopStage}: if one throws, it is counted and alerted and the rest
- * of the loop still runs, so a bug in the battery reader or a camera never restarts the robot
- * mid-match (AGENTS.md "Finish the match"). If turning the wanted state into a drive request
- * throws, the sticks still drive, robot-relative ({@link Swerve#applyLimp}). Boot is the same: the
- * parts the robot can drive without (cameras, pose, the battery tag) are left out with an alert if
- * making them throws.
+ * of the loop still runs (AGENTS.md "Finish the match"). If the wanted-state step throws, the
+ * sticks still drive robot-relative ({@link Swerve#applyLimp}). Boot works the same way: parts the
+ * robot can drive without (cameras, pose, battery tag) are left out with an alert.
  *
  * <p>Index: constructor | {@link #robotPeriodic} | {@link #registerOpModes}
  */
 public class Robot extends SpectrumRobot {
-    /** Folder on the robot that survives deploys, for settings saved in the pit. */
+    /** Survives deploys: settings saved in the pit. */
     private static final Path LOCAL_SETTINGS = Path.of("/home/systemcore/settings");
 
     private final Alert mainThreadPriorityAlert = new Alert("", Level.MEDIUM);
@@ -92,7 +71,7 @@ public class Robot extends SpectrumRobot {
     private final DesktopSim desktopSim;
     private final OpModeLoop opModeLoop = new OpModeLoop();
 
-    // The loop's stages and their work, made once so the loop allocates nothing for them.
+    // Made once so the loop allocates nothing.
     private final LoopStage settingsStage = new LoopStage("Settings");
     private final LoopStage swerveInputsStage = new LoopStage("SwerveInputs");
     private final LoopStage batteryStage = new LoopStage("Battery");
@@ -126,21 +105,20 @@ public class Robot extends SpectrumRobot {
 
     public Robot() {
         super(RunMode.MAIN_LOOP_PERIOD_SECONDS);
-        // Before anything tunable exists, so a tunable made early fails safe (off).
+        // Before anything tunable exists, so an early one fails safe (off).
         TuningMode.set(RunMode.TUNING_MODE);
-        // Desktop sim (SpectrumSim, when on the classpath): fixes sim time before logging reads it.
+        // Fixes sim time before logging reads it.
         desktopSim =
                 RunMode.CURRENT == RunMode.Mode.SIM
                         ? DesktopSim.load(System.getenv("MINISWERVE_SIM_SCRIPT") != null)
                         : null;
         if (RunMode.CURRENT == RunMode.Mode.SIM && desktopSim == null) {
-            // Without SpectrumSim the robot would run with no physics and look broken.
             throw new IllegalStateException(
                     "SpectrumSim is not on the classpath: run the sim with ./gradlew run or WPILib's"
                             + " Simulate Robot Code");
         }
         LoggingSetup.start(this);
-        // Settings that fail to start leave every setting at its code default: still a robot.
+        // A failed start leaves every setting at its code default.
         new LoopStage("Boot/Settings")
                 .run(
                         () ->
@@ -153,25 +131,23 @@ public class Robot extends SpectrumRobot {
                                                 ? LOCAL_SETTINGS
                                                 : null,
                                         new NetworkTablesTransport(RobotSettings.NT_PREFIX)));
-        // After settings, so files and pit-saved values apply (a field initializer would read
-        // the code defaults).
+        // After settings, so files and pit-saved values apply.
         batteryVoltage =
                 new BatteryVoltageCheck(
                         BatterySettings.LOW_VOLTS.get(), BatterySettings.SETTLE_SECONDS.get());
-        // Subsystems are built here, after settings and before the RT priority below.
         // Sim only: devices the scripted sim can unplug, reboot or make fail.
         SimFaults simFaults = RunMode.CURRENT == RunMode.Mode.SIM ? new SimFaults() : null;
         if (simFaults != null) {
             // Sim scripts make a stage throw by "unplugging" Code/<stage>.
             LoopStage.setFaultInjector(name -> simFaults.unheard("Code/" + name));
         }
-        // The drivetrain is the one part with no fallback: without it there is no robot.
+        // The one part with no fallback.
         swerve = new Swerve(simFaults, desktopSim);
         swerveInputsWork = swerve::updateInputs;
         swerveApplyWork = swerve::applyWantedState;
         limpWork = swerve::applyLimp;
         simScript = SimScript.fromEnvironment(simFaults);
-        // Everything below is optional: the robot drives without it.
+        // Everything below is optional.
         VisionSettings.Camera[] cameras = VisionSettings.cameras();
         Vision madeVision = new LoopStage("Boot/Vision").make(() -> new Vision(cameras));
         vision = madeVision;
@@ -217,23 +193,19 @@ public class Robot extends SpectrumRobot {
                         : null;
         pdp = madePdp != null ? madePdp : PowerDistributionIO.NONE;
         leds = new LoopStage("Boot/Leds").make(Robot::makeLeds);
-        // The pilot only binds controls; the bindings keep it alive.
         new Pilot(swerve);
         registerOpModes();
-        // Before the main thread goes real-time, so its thread does not inherit that.
+        // Before the main thread goes real-time, or its thread inherits that.
         frc.spectrumLib.hardware.PhoenixBackground.start();
         if (desktopSim != null) {
-            desktopSim.start(); // sim time moves once the robot loop is waiting for its first alarm
+            desktopSim.start(); // once the robot loop is waiting for its first alarm
         }
         if (RunMode.CURRENT == RunMode.Mode.REAL) {
             setMainThreadPriority(RunMode.MAIN_THREAD_RT_PRIORITY);
         }
     }
 
-    /**
-     * The battery tag reader: the USB NFC reader on the robot, a fixed sim battery on the desktop,
-     * the log in replay.
-     */
+    /** USB NFC reader on the robot, a fixed battery in sim, the log in replay. */
     private static BatteryTagIO batteryReader() {
         return switch (RunMode.CURRENT) {
             case REAL -> new BatteryTagIOSerial();
@@ -242,10 +214,7 @@ public class Robot extends SpectrumRobot {
         };
     }
 
-    /**
-     * The LED strip on its SpectrumShine board: on CAN on the robot, a healthy stand-in on the
-     * desktop, the log in replay.
-     */
+    /** CAN on the robot, a healthy stand-in in sim, the log in replay. */
     private static Leds makeLeds() {
         int count = LedSettings.COUNT.get();
         boolean onB = LedSettings.ON_OUTPUT_B.get();
@@ -281,7 +250,7 @@ public class Robot extends SpectrumRobot {
         opModeStage.run(opModeWork);
         commandsStage.run(commandsWork);
         if (!swerveApplyStage.run(swerveApplyWork)) {
-            // The wanted-state path threw: the sticks still drive, by the shortest path there is.
+            // The wanted-state path threw: the sticks still drive.
             limpStage.run(limpWork);
         }
         alertsStage.run(alertsWork);
@@ -326,10 +295,7 @@ public class Robot extends SpectrumRobot {
         }
     }
 
-    /**
-     * Everything the Driver Station can pick. Each supplier makes a fresh OpMode when it is chosen,
-     * so an OpMode keeps no state between runs.
-     */
+    /** Everything the Driver Station can pick. Fresh OpMode per choice: no state between runs. */
     private void registerOpModes() {
         DemoTeleop.Limits demo = DemoTeleop.Limits.fromSettings();
         addOpMode(RobotMode.TELEOPERATED, "Drive", "Match", "Full-speed driving", DriveTeleop::new);
@@ -363,7 +329,6 @@ public class Robot extends SpectrumRobot {
         // Read it back: SystemCore has reported false even when the priority took.
         org.wpilib.system.Threads.setCurrentThreadPriority(priority);
         int now = org.wpilib.system.Threads.getCurrentThreadPriority();
-        // The main thread's real-time priority after setting it.
         Telemetry.log("System/MainThreadPriority", now);
         mainThreadPriorityAlert.setText("Main thread real-time priority " + priority + " failed");
         mainThreadPriorityAlert.set(now != priority);

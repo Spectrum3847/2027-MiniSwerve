@@ -1,13 +1,10 @@
 package frc.spectrumSim;
 
 /**
- * The profile a TalonFX's Motion Magic Expo request follows, for {@link TalonFXModel}: the target
- * moves the way a DC motor would at {@link #PROFILE_VOLTS}, speeding up as {@code (12 - kV v) / kA}
- * and braking in time to stop on the goal.
- *
- * <p>CTRE does not publish the exact profile math. This matches its documented shape (kV sets the
- * top speed, kA how fast it gets there, a nonzero cruise velocity caps the speed); {@code
- * tools/talon_crosscheck} measures how far it is from Phoenix's simulator.
+ * The profile a TalonFX's Motion Magic Expo request follows, for {@link TalonFXModel}. The target
+ * speeds up as {@code (12 - kV v) / kA} and brakes in time to stop on the goal. CTRE does not
+ * publish the exact math; this matches the documented shape. {@code tools/talon_crosscheck}
+ * measures how far it is from Phoenix's simulator.
  */
 public final class MotionMagicExpoProfile {
     /** Voltage the Expo profile is planned at (V). */
@@ -17,7 +14,6 @@ public final class MotionMagicExpoProfile {
     private double velocity;
     private double acceleration;
 
-    /** Starts the profile from where the mechanism is now. */
     public void reset(double position, double velocity) {
         this.position = position;
         this.velocity = velocity;
@@ -25,8 +21,6 @@ public final class MotionMagicExpoProfile {
     }
 
     /**
-     * Moves the profile one step toward {@code goal}.
-     *
      * @param kV MotionMagicExpo_kV (V per mechanism rps)
      * @param kA MotionMagicExpo_kA (V per mechanism rps/s)
      * @param cruise MotionMagicCruiseVelocity (rps); 0 for "as fast as kV allows"

@@ -6,17 +6,15 @@ import org.wpilib.networktables.PubSubOption;
 import org.wpilib.networktables.RawSubscriber;
 
 /**
- * Frames from the coprocessor (Spectrum's PhotonVision fork, or the desktop sim) on NetworkTables:
- * one raw value per frame on {@link VisionFrame#topic}. Every frame is kept (a queue, not just the
- * latest), so none is lost between loops.
+ * Frames from the coprocessor (or the desktop sim) on NetworkTables, one raw value per frame on
+ * {@link VisionFrame#topic}. Queued, so none is lost between loops.
  *
- * <p>The frames of one loop are logged joined end to end, and the decoder finds each frame's end
- * from its own header. So only whole frames are joined: one cut short would borrow the next frame's
- * bytes as its last tag, and one with bytes left over would put every frame after it out of step. A
- * value that is not exactly one frame is dropped here and counted.
+ * <p>A loop's frames are logged joined end to end and the decoder finds each end from its own
+ * header, so only whole frames are joined: a short one would borrow the next frame's bytes and a
+ * long one would put every later frame out of step. Anything else is dropped and counted.
  */
 public final class VisionIONetworkTables implements VisionIO {
-    /** Frames held between loops per camera: half a second at 60 fps. */
+    /** Per camera: half a second at 60 fps. */
     public static final int QUEUE = 32;
 
     private final RawSubscriber[] subscribers;
@@ -55,7 +53,6 @@ public final class VisionIONetworkTables implements VisionIO {
         }
     }
 
-    /** Whether {@code bytes} is exactly one version 1 frame: header right, length to the byte. */
     static boolean isOneFrame(byte[] bytes) {
         if (bytes.length < VisionFrame.HEADER_BYTES) {
             return false;

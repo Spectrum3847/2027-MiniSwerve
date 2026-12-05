@@ -1,4 +1,4 @@
-"""Reads AdvantageKit .wpilog files with no dependencies. Ported from 2026-FM-SystemCore.
+"""Reads AdvantageKit .wpilog files with no dependencies.
 
 The WPILOG format: https://github.com/wpilibsuite/allwpilib/blob/main/wpiutil/doc/datalog.adoc
 
@@ -7,14 +7,10 @@ The WPILOG format: https://github.com/wpilibsuite/allwpilib/blob/main/wpiutil/do
 """
 
 import collections
-import math
-import statistics
 import struct
-import sys
 
 
-# types[TICKS_KEY]: /Timestamp's value units per second. Record times stay microseconds (the
-# WPILOG format); AdvantageKit 27.0.0-alpha-7 and later write the values in nanoseconds.
+# types[TICKS_KEY]: /Timestamp's value units per second (alpha-7 and later write nanoseconds).
 TICKS_KEY = "#ticks"
 
 

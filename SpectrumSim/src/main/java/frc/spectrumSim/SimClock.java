@@ -9,19 +9,10 @@ import org.wpilib.system.RobotController;
 
 /**
  * One clock for the whole desktop sim, so a run repeats exactly and can run faster than real time.
- * It pauses WPILib's sim timing and steps everything in a fixed order, one tick (1 ms) at a time:
- *
- * <ol>
- *   <li>physics steppers (the drivetrain's, later each mechanism's), with the TalonFX models;
- *   <li>WPILib's clock ({@link SimHooks#stepTiming}), which runs the robot's main loop when it is
- *       due and returns once that loop is waiting again;
- *   <li>participant threads due at this tick (the 250 Hz swerve thread), which each run one cycle
- *       and wait again before the next tick.
- * </ol>
- *
- * <p>Nothing advances while any of them is still working, so how busy the computer is no longer
- * changes the result. {@code speed} paces it: 1 is real time (driving with a gamepad), 0 is as fast
- * as it goes (scripts and tests).
+ * It pauses WPILib's sim timing and, each 1 ms tick, steps in a fixed order: physics steppers, then
+ * WPILib's clock ({@link SimHooks#stepTiming}, which runs the main loop when due), then the
+ * participant threads due at this tick (the 250 Hz swerve thread). Nothing advances while any of
+ * them is still working. {@code speed} paces it: 1 is real time, 0 is as fast as possible.
  *
  * <p>The robot calls {@link #loopStarted} and {@link #loopDone} around each main loop, so the clock
  * also waits for a loop WPILib runs without an alarm (the first one, or one that fell behind).
@@ -30,15 +21,12 @@ import org.wpilib.system.RobotController;
  * #loopStarted} / {@link #loopDone} | {@link #start} | the tick loop
  */
 public final class SimClock {
-    /** One tick (s): the TalonFX's control rate. */
+    /** One tick (s), the TalonFX's control rate. */
     public static final double TICK_SECONDS = 0.001;
 
     private static final long TICK_NANOS = 1_000_000L;
 
-    /**
-     * Sim time when the clock is built (ns). Fixed, so every run computes the same time differences
-     * with the same rounding: a start taken from the wall clock made runs drift apart.
-     */
+    /** Sim time at construction (ns). Fixed so every run rounds time differences the same way. */
     private static final long START_NANOS = 10_000_000_000L;
 
     private final double speed;
@@ -51,10 +39,8 @@ public final class SimClock {
     private volatile boolean running;
 
     /**
-     * Pauses WPILib's sim timing and sets it to a fixed start, so no time passes until the clock
-     * runs. Build it first in robot init, before logging starts or anything reads the time.
-     *
-     * @param speed multiple of real time; 0 for as fast as possible
+     * Pauses WPILib's sim timing at a fixed start. Build it first in robot init, before logging
+     * starts or anything reads the time.
      */
     public SimClock(double speed) {
         this.speed = speed;
@@ -69,17 +55,14 @@ public final class SimClock {
         }
     }
 
-    /** A thread the clock waits for: it runs between ticks and parks in {@link #awaitTick}. */
+    /** A thread the clock waits for. It runs between ticks and parks in {@link #awaitTick}. */
     public final class Participant {
         private long wakeTick;
         private boolean parked;
 
         private Participant() {}
 
-        /**
-         * Parks this thread until the clock reaches {@code target} ticks; returns the tick it woke
-         * at. The clock does not move on while this thread is between wake-ups.
-         */
+        /** Parks until the clock reaches {@code target} ticks; returns the tick it woke at. */
         public long awaitTick(long target) {
             synchronized (lock) {
                 wakeTick = target;
@@ -97,7 +80,7 @@ public final class SimClock {
             }
         }
 
-        /** This thread is done: the clock stops waiting for it. */
+        /** This thread is done, so the clock stops waiting for it. */
         public void leave() {
             synchronized (lock) {
                 participants.remove(this);
@@ -105,7 +88,7 @@ public final class SimClock {
             }
         }
 
-        /** Ticks so far (the participant's own view, between waits). */
+        /** Ticks so far. */
         public long now() {
             synchronized (lock) {
                 return tick;
@@ -122,10 +105,7 @@ public final class SimClock {
         }
     }
 
-    /**
-     * Main thread, first thing each robot loop. WPILib runs a loop without waiting for its alarm
-     * when it is behind (always the first loop): the clock must not tick while one runs.
-     */
+    /** Main thread, first thing each robot loop. The clock must not tick while one runs. */
     public void loopStarted() {
         synchronized (lock) {
             loopsStarted++;
@@ -140,15 +120,11 @@ public final class SimClock {
         }
     }
 
-    /** Seconds of sim time a number of ticks is. */
     public static double seconds(long ticks) {
         return ticks * TICK_SECONDS;
     }
 
-    /**
-     * Starts the clock thread. It waits for the robot program to start its loop, then ticks until
-     * the program ends.
-     */
+    /** Starts the clock thread. It waits for the robot's first loop, then ticks. */
     public void start() {
         running = true;
         Thread t = new Thread(this::run, "SimClock");

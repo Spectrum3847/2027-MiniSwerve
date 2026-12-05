@@ -11,21 +11,16 @@ import java.util.List;
 
 /**
  * One season's field from a file: its size, the floor's bumps ({@link Terrain}) and the solid
- * elements bumpers hit (hubs, trench posts). A new game is a new file under {@code fields/} on the
- * classpath (see {@code src/main/resources/fields/README.md}), not new code.
+ * elements bumpers hit. A new game is a new file under {@code fields/} on the classpath (see {@code
+ * src/main/resources/fields/README.md}), not new code.
  *
  * @param length field length (m), alliance wall to alliance wall
  * @param width field width (m), guardrail to guardrail
- * @param terrain the floor's bumps and ramps
- * @param elements solid elements on the field, as outlines (field frame)
  */
 public record FieldMap(double length, double width, Terrain terrain, List<ConvexPolygon> elements) {
     private static final double INCH = 0.0254;
 
-    /**
-     * Loads a field: a name under {@code fields/} on the classpath (e.g. {@code 2026-rebuilt}), or
-     * a path to a JSON file.
-     */
+    /** A name under {@code fields/} on the classpath (e.g. {@code 2026-rebuilt}), or a path. */
     public static FieldMap load(String name) {
         try (InputStream in = open(name)) {
             JsonNode root = new ObjectMapper().readTree(in);
@@ -82,7 +77,7 @@ public record FieldMap(double length, double width, Terrain terrain, List<Convex
         throw new IOException("no fields/" + name + ".json and no such file");
     }
 
-    /** An optional list: missing is empty (a flat floor, an open field); anything else is wrong. */
+    /** An optional list: missing is empty; anything else is wrong. */
     private static JsonNode list(JsonNode root, String key) {
         JsonNode j = root.path(key);
         if (j.isMissingNode() || j.isArray()) {

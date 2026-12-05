@@ -5,15 +5,13 @@ import java.util.Arrays;
 import java.util.Optional;
 
 /**
- * Minimal PN532 driver for HSU (UART, 115200 8N1), the mode the common red/blue PN532 boards ship
- * in when wired through a CH340 USB-serial adapter.
+ * Minimal PN532 driver for HSU (UART, 115200 8N1).
  *
- * <p>The PN532 is command/response: it never reports a tag on its own. A tag that was already on
- * the antenna when the reader powered up is found by the first {@link #readTag} after {@link
- * #begin}, the same as one placed later. That is the property the battery logger relies on.
+ * <p>The PN532 never reports a tag on its own: a tag already on the antenna at power-up is found by
+ * the first {@link #readTag} after {@link #begin}, like one placed later.
  *
- * <p>Every command is sent behind the HSU wake-up preamble, so the driver recovers without a fresh
- * {@link #begin} if the reader browns out and comes back in its power-on low-VBAT state.
+ * <p>Every command is sent behind the HSU wake-up preamble, so a reader that browns out and returns
+ * in its low-VBAT state recovers without a fresh {@link #begin}.
  *
  * <p>Frame format (PN532 User Manual section 6.2): {@code 00 00 FF LEN LCS TFI DATA... DCS 00}, TFI
  * {@code D4} host to PN532, {@code D5} back. Each command is answered first by an ACK frame {@code
@@ -21,7 +19,6 @@ import java.util.Optional;
  */
 public class Pn532 implements AutoCloseable {
 
-    /** Firmware version reply. {@code ic} is 0x32 for a PN532. */
     public record Firmware(int ic, int version, int revision, int support) {
         @Override
         public String toString() {
@@ -43,7 +40,6 @@ public class Pn532 implements AutoCloseable {
     private static final int CMD_IN_LIST_PASSIVE_TARGET = 0x4A;
     private static final int CMD_IN_RELEASE = 0x52;
 
-    /** NTAG21x READ: returns 16 bytes, four 4-byte pages starting at the given page. */
     private static final int NTAG_READ = 0x30;
 
     private static final int HOST_TO_PN532 = 0xD4;
@@ -69,11 +65,10 @@ public class Pn532 implements AutoCloseable {
     }
 
     /**
-     * Wakes the reader and puts it in normal mode with a short tag search, so {@link #readTag}
-     * returns promptly when no tag is present.
+     * Wakes the reader and sets a short tag search so {@link #readTag} returns fast with no tag.
      *
-     * @param activationRetries passive activation retries per {@link #readTag}; 0xFF retries
-     *     forever. 1 or 2 keeps an empty read to a few tens of milliseconds.
+     * @param activationRetries per {@link #readTag}; 0xFF retries forever, 1 or 2 keeps an empty
+     *     read to tens of ms
      */
     public Firmware begin(int activationRetries) throws IOException {
         Firmware fw = getFirmwareVersion();
@@ -93,21 +88,14 @@ public class Pn532 implements AutoCloseable {
         return new Firmware(r[0] & 0xFF, r[1] & 0xFF, r[2] & 0xFF, r[3] & 0xFF);
     }
 
-    /**
-     * Looks for one ISO14443A (MIFARE / NTAG) tag.
-     *
-     * @return the tag, or empty when none is on the antenna
-     */
+    /** Looks for one ISO14443A tag; empty when none is on the antenna. */
     public Optional<TagInfo> readTag(int timeoutMs) throws IOException {
         return readTag(timeoutMs, false);
     }
 
     /**
-     * Looks for one ISO14443A tag and, if {@code readName}, the battery name written on an NTAG as
-     * an NDEF text record (what phone apps like NFC Tools write). A tag with no readable name is
-     * still returned, with a null name: the UID is the battery's key, the name is a label.
-     *
-     * @return the tag, or empty when none is on the antenna
+     * Looks for one ISO14443A tag and, if {@code readName}, its NDEF text name. A tag with no
+     * readable name is still returned, with a null name: the UID is the key, the name a label.
      */
     public Optional<TagInfo> readTag(int timeoutMs, boolean readName) throws IOException {
         // MaxTg 1, BrTy 0 = 106 kbps type A.
@@ -129,12 +117,12 @@ public class Pn532 implements AutoCloseable {
                 // Tag moved mid-read or isn't NDEF formatted: report it without a name.
             }
         }
-        // Release it so the next read re-activates from scratch instead of finding it held.
+        // Release so the next read re-activates the tag from scratch.
         command(CMD_IN_RELEASE, new byte[] {0x00}, 200);
         return Optional.of(tag);
     }
 
-    /** NTAG21x READ through InDataExchange on target 1: 16 bytes from {@code page} onward. */
+    /** NTAG21x READ via InDataExchange on target 1: 16 bytes from {@code page}. */
     byte[] ntagRead(int page) throws IOException {
         byte[] r = command(CMD_IN_DATA_EXCHANGE, new byte[] {0x01, NTAG_READ, (byte) page}, 200);
         // Status byte, then the tag's 16 data bytes.
@@ -147,7 +135,7 @@ public class Pn532 implements AutoCloseable {
     }
 
     /**
-     * Sends one command and returns the response data after the response code.
+     * Returns the response data after the response code.
      *
      * @throws Pn532Exception on no ACK, a timeout, a bad checksum, or an error frame
      */
@@ -201,10 +189,9 @@ public class Pn532 implements AutoCloseable {
     }
 
     /**
-     * Reads the next frame, skipping any bytes before a start code.
+     * Skips bytes before a start code.
      *
-     * @return the frame body (TFI onward, without DCS), {@link #ACK} for an ACK frame, or null on
-     *     timeout
+     * @return the body (TFI onward, without DCS), {@link #ACK}, or null on timeout
      */
     private byte[] readFrame(int timeoutMs) throws IOException {
         long deadline = System.nanoTime() + timeoutMs * 1_000_000L;

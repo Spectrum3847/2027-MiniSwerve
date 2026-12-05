@@ -7,19 +7,16 @@ import frc.spectrumLib.swerve.SwerveSimSpec;
 import java.util.ServiceLoader;
 
 /**
- * The desktop simulation as robot code sees it. SpectrumSim implements it; robot code and
- * spectrumLib never compile against SpectrumSim, so the robot jar carries none of it. It is found
- * on the desktop classpath with {@link ServiceLoader}.
+ * The desktop simulation as robot code sees it. SpectrumSim implements it and is found with {@link
+ * ServiceLoader}, so the robot jar carries none of it.
  *
  * <p>Order: {@link #load} first in robot init (it fixes sim time before logging reads it), build
- * subsystems with their sim parts ({@link #swerve}), {@link #start} last in init, and call {@link
- * #loopStarted} / {@link #loopDone} around every main loop.
+ * subsystems with their sim parts, {@link #start} last in init, {@link #loopStarted} / {@link
+ * #loopDone} around every main loop.
  */
 public interface DesktopSim {
     /**
-     * Starts SpectrumSim if it is on the classpath.
-     *
-     * @param scripted a sim script runs: default to as fast as possible instead of real time
+     * @param scripted a sim script runs, so default to as fast as possible instead of real time
      * @return the sim, or null when SpectrumSim is not on the classpath
      */
     static DesktopSim load(boolean scripted) {
@@ -36,22 +33,16 @@ public interface DesktopSim {
         return sim;
     }
 
-    /** Called once by {@link #load}: pauses and fixes sim time, picks the pace. */
     void init(boolean scripted);
 
-    /**
-     * A simulated drivetrain: the IO the swerve thread uses plus the physics behind it.
-     *
-     * @param faults simulated device faults the sim honors
-     */
+    /** A simulated drivetrain: the IO the swerve thread uses plus the physics behind it. */
     SimulatedSwerve swerve(PhoenixSwerveConfig cfg, SwerveSimSpec spec, SimFaults faults);
 
     /**
-     * Cameras on the simulated robot: each sends frames ({@code VisionFrame}) on its NetworkTables
-     * topic, seeing the field's AprilTags from the true pose. Call after {@link #swerve}.
+     * Simulated cameras that send {@code VisionFrame}s on their NetworkTables topics from the true
+     * pose. Call after {@link #swerve}.
      *
      * @param names camera names (their topics)
-     * @param robotToCamera each camera's mount on the robot
      * @return whether the cameras are simulated (not with Phoenix's wall-clock simulator)
      */
     boolean cameras(
@@ -59,7 +50,6 @@ public interface DesktopSim {
             String[] names,
             org.wpilib.math.geometry.Transform3d[] robotToCamera);
 
-    /** Starts sim time. Last thing in robot init. */
     void start();
 
     /** Main thread, first thing each main loop. */

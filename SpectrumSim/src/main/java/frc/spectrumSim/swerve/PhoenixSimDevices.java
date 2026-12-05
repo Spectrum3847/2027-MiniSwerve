@@ -10,14 +10,12 @@ import frc.spectrumLib.swerve.PhoenixSwerveConfig;
 import frc.spectrumSim.MotorModel;
 
 /**
- * {@link SwerveSimDevices} on Phoenix's own simulator: the motors' closed loops run in CTRE's
- * simulated firmware, on the wall clock. Kept for checking our TalonFX model against CTRE's and for
- * tests of the exact Phoenix path; runs do not repeat exactly.
+ * {@link SwerveSimDevices} on Phoenix's own simulator: the motor loops run in CTRE's simulated
+ * firmware on the wall clock, so runs do not repeat. Kept to check our TalonFX model against it.
  *
- * <p>Phoenix sim reports torque current in the motor's own (inverted) frame, which is the
- * mechanism's direction, but takes rotor position and velocity in the chassis frame, before the
- * invert, and reports motor voltage in the chassis frame too. An inverted motor is mounted
- * reversed, so its rotor turns opposite to the mechanism.
+ * <p>Phoenix sim reports torque current in the mechanism's direction (the motor's inverted frame),
+ * but takes rotor position and velocity and reports motor voltage in the chassis frame, before the
+ * invert. An inverted motor's rotor turns opposite to the mechanism.
  */
 final class PhoenixSimDevices implements SwerveSimDevices {
     private final PhoenixSwerveConfig cfg;
@@ -91,8 +89,7 @@ final class PhoenixSimDevices implements SwerveSimDevices {
     public void senseGyro(
             double heading, double omega, double roll, double pitch, double batteryVolts) {
         pigeonSim.setSupplyVoltage(batteryVolts);
-        // Assumes Phoenix's pitch and roll are right-handed about the robot's y and x, as WPILib's
-        // are; not yet checked against a real Pigeon.
+        // Assumes Phoenix's pitch and roll are right-handed about y and x, as WPILib's. Unchecked.
         pigeonSim.setRoll(Math.toDegrees(roll));
         pigeonSim.setPitch(Math.toDegrees(pitch));
         pigeonSim.setRawYaw(Math.toDegrees(heading));

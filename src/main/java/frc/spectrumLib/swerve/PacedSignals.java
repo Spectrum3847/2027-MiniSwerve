@@ -3,16 +3,14 @@ package frc.spectrumLib.swerve;
 import com.ctre.phoenix6.BaseStatusSignal;
 
 /**
- * Paces the swerve thread on the fast signals of the devices that are answering, so one unplugged
- * or browned-out device does not make every cycle wait out the timeout (which would slow the whole
- * drivetrain to about half rate). Signals come in groups, one per device. A group that misses
- * {@link #DROP_AFTER} cycles in a row stops being waited on; it is still refreshed every cycle (no
- * wait) and rejoins as soon as its frames come back.
+ * Paces the swerve thread on the devices that are answering, so one unplugged device does not make
+ * every cycle wait out the timeout. Signals come in groups, one per device. A group that misses
+ * {@link #DROP_AFTER} cycles in a row stops being waited on (still refreshed, no wait) and rejoins
+ * when its frames return.
  *
  * <p>Swerve thread only. Allocates only when a device drops out or comes back.
  */
 final class PacedSignals {
-    /** Cycles a device may miss before the thread stops waiting for it. */
     static final int DROP_AFTER = 3;
 
     private final BaseStatusSignal[] all;
@@ -35,14 +33,11 @@ final class PacedSignals {
         waitSet = all;
     }
 
-    /**
-     * Waits for the answering devices' next frames (or {@code timeoutSeconds}), then refreshes the
-     * rest without waiting. Returns true when every device answered.
-     */
+    /** Returns true when every device answered. */
     boolean waitForSample(double timeoutSeconds) {
         boolean good;
         if (waitSet.length == 0) {
-            // Nothing answering: keep the cycle's period so the thread neither spins nor stops.
+            // Nothing answering: keep the period so the thread neither spins nor stops.
             sleep(timeoutSeconds / 2);
             good = BaseStatusSignal.refreshAll(all).isOK();
         } else {
@@ -61,10 +56,7 @@ final class PacedSignals {
         return good && !anyDropped;
     }
 
-    /**
-     * Records one cycle's result for group {@code g}; returns true if it started or stopped being
-     * waited on.
-     */
+    /** Returns true if group {@code g} started or stopped being waited on. */
     boolean update(int g, boolean ok) {
         if (ok) {
             missed[g] = 0;
@@ -81,7 +73,6 @@ final class PacedSignals {
         return false;
     }
 
-    /** Whether group {@code g} is waited on. */
     boolean waiting(int g) {
         return waiting[g];
     }
@@ -121,8 +112,7 @@ final class PacedSignals {
         try {
             Thread.sleep(Math.max(1, (long) (seconds * 1000)));
         } catch (InterruptedException e) {
-            // The swerve thread stops by its running flag, not by interrupt; re-setting the flag
-            // here would make every later sleep return at once and spin.
+            // Swerve thread stops by flag; re-setting the interrupt would make later sleeps spin.
         }
     }
 }

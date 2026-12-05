@@ -11,21 +11,14 @@ import org.wpilib.simulation.GamepadSim;
 import org.wpilib.system.Timer;
 
 /**
- * Scripted simulation: plays the Driver Station and the pilot's controller so a sim run needs no
- * person. It drives through the real path (Driver Station inputs, Pilot bindings, wanted states),
- * so it tests what the robot will do.
+ * Scripted simulation: plays the Driver Station and the pilot's controller through the real input
+ * path, so a sim run needs no person.
  *
- * <p>Run with {@code MINISWERVE_SIM_SCRIPT=drive ./gradlew run -PnoSimGui} ({@code radius} for the
- * wheel-radius utility, {@code auto} for the drive-forward auto then demo driving, {@code walls}
- * for driving into the field walls, {@code buttons} for the pilot's buttons, {@code faults} to
- * unplug and reboot devices mid-drive); it exits when done. Then compare {@code
- * Swerve/Odometry/Pose} with {@code Sim/TruthPose} in the log.
+ * <p>Run with {@code MINISWERVE_SIM_SCRIPT=<name> ./gradlew run -PnoSimGui}; it exits when done.
+ * Names are in {@link SimScripts}. Compare {@code Swerve/Odometry/Pose} with {@code Sim/TruthPose}.
  */
 final class SimScript {
-    /**
-     * Inputs a step sets each loop, given how far into the step it is ({@code seconds}), so a press
-     * can last as long as a person's: a tap is several loops, a hold many.
-     */
+    /** Inputs a step sets each loop, given {@code seconds} into the step. */
     interface Inputs {
         void set(GamepadSim pad, double seconds);
     }
@@ -33,15 +26,13 @@ final class SimScript {
     static final int UNPLUGGED_PAD = 1;
     static final int DS_LOST = 2;
 
-    /** How long a person's quick tap holds a button down (s): several loops, not one. */
+    /** A person's tap holds a button down several loops, not one (s). */
     static final double TAP_SECONDS = 0.12;
 
-    /** A quick tap at the start of the step: down for {@link #TAP_SECONDS}, then up. */
     static Inputs tap(Gamepad.Button button) {
         return (pad, t) -> pad.setButton(button, t < TAP_SECONDS);
     }
 
-    /** The button held down the whole step. */
     static Inputs hold(Gamepad.Button button) {
         return (pad, t) -> pad.setButton(button, true);
     }
@@ -50,15 +41,11 @@ final class SimScript {
      * One step of a script.
      *
      * @param faults changes simulated faults when the step starts, or null
-     * @param inputs sets any other controller input (buttons, triggers, d-pad, right stick Y) or
-     *     Driver Station input (alliance, FMS attached, match time, game data, via {@code
-     *     DriverStationSim}) every loop of the step, or null. It follows the driver's timeline, 30
-     *     ms behind the robot's (SimDriver): sticks, buttons and anything it sets arrive late, like
-     *     a person's; mode, enable, faults, unplug and Driver Station loss do not. Each loop starts
-     *     from released buttons, centred unset sticks, zero triggers and the run's starting Driver
-     *     Station values, so a step sets only what it names and nothing carries into the next step.
-     *     A button held through a step is one press; two steps in a row pressing the same button
-     *     are one long press (put a step between them for two).
+     * @param inputs sets other controller or Driver Station input every loop of the step, or null.
+     *     It follows the driver's timeline, behind the robot's (SimDriver); mode, enable, faults,
+     *     unplug and Driver Station loss do not. Each loop starts from released buttons, centred
+     *     sticks, zero triggers and the run's starting Driver Station values, so nothing carries
+     *     into the next step. Two steps in a row pressing the same button are one long press.
      */
     record Step(
             double seconds,
@@ -85,12 +72,10 @@ final class SimScript {
                     0);
         }
 
-        /** A step with no sticks in this mode and OpMode (the Driver Station's selection). */
         Step(double seconds, String what, RobotMode mode, String opMode) {
             this(seconds, what, 0, 0, 0, mode, opMode, null, null, 0);
         }
 
-        /** A step with sticks and faults in this mode and OpMode. */
         Step(
                 double seconds,
                 String what,
@@ -103,7 +88,6 @@ final class SimScript {
             this(seconds, what, leftX, leftY, rightX, mode, opMode, faults, null, 0);
         }
 
-        /** A teleop step that changes simulated faults when it starts. */
         Step(
                 double seconds,
                 String what,
@@ -124,12 +108,10 @@ final class SimScript {
                     0);
         }
 
-        /** This step with other inputs set every loop (buttons, triggers, ...). */
         Step press(Inputs set) {
             return new Step(seconds, what, leftX, leftY, rightX, mode, opMode, faults, set, events);
         }
 
-        /** The controller's USB is unplugged for this step: the robot hears no controller. */
         Step unplugged() {
             return new Step(
                     seconds,
@@ -144,10 +126,7 @@ final class SimScript {
                     events | UNPLUGGED_PAD);
         }
 
-        /**
-         * The Driver Station is gone for this step (radio drop): the robot disables and hears no
-         * controller. (WPILib's sim keeps reporting the Driver Station attached.)
-         */
+        /** Radio drop: the robot disables and hears no controller. */
         Step dsLost() {
             return new Step(
                     seconds,
@@ -169,7 +148,7 @@ final class SimScript {
     private final double[] want = new double[3];
     private double lastLoop = Double.NaN;
 
-    /** What a plugged-in gamepad reports as available (bit masks): 6 axes. */
+    /** Availability masks of a plugged-in gamepad: 6 axes. */
     private static final int AXES = (1 << 6) - 1;
 
     /** ...and 26 buttons (and 1 POV, set where used). */
@@ -181,7 +160,7 @@ final class SimScript {
     private double start = Double.NaN;
     private int lastStep = -1;
 
-    /** The script named by MINISWERVE_SIM_SCRIPT, or null for none (or not in sim). */
+    /** Null for none, or when not in sim. */
     static SimScript fromEnvironment(SimFaults faults) {
         String name = System.getenv("MINISWERVE_SIM_SCRIPT");
         if (RunMode.CURRENT != RunMode.Mode.SIM || name == null || name.isBlank()) {
@@ -201,7 +180,7 @@ final class SimScript {
         this.faults = faults;
     }
 
-    /** The Driver Station id of the OpMode the robot published with this name, or 0 for none. */
+    /** 0 when the robot published no such OpMode. */
     private static long opModeId(RobotMode mode, String name) {
         for (var option : DriverStationSim.getOpModeOptions()) {
             if (option.getMode() == mode && option.name.equals(name)) {
@@ -211,7 +190,7 @@ final class SimScript {
         return 0;
     }
 
-    /** Called first thing each main loop. */
+    /** First thing each main loop. */
     @SuppressWarnings("SystemExitOutsideMain") // the script ends the sim run on purpose
     void periodic() {
         double now = Timer.getTimestamp();
@@ -232,7 +211,6 @@ final class SimScript {
         Step step = steps[i];
         if (i != lastStep) {
             lastStep = i;
-            // Current sim script step.
             Logger.recordOutput("Sim/ScriptStep", step.what());
             if (step.faults() != null && faults != null) {
                 step.faults().accept(faults);
@@ -245,7 +223,7 @@ final class SimScript {
         DriverStationSim.setRobotMode(step.mode());
         DriverStationSim.setOpMode(opModeId(step.mode(), step.opMode()));
         DriverStationSim.setEnabled(enabled);
-        // The driver's hands: what they do reaches the robot SimDriver.LINK_SECONDS late.
+        // Hands reach the robot SimDriver.LINK_SECONDS late.
         double tInput = driver.delayed() ? Math.max(0, t - SimDriver.LINK_SECONDS) : t;
         int k = 0;
         double inputStart = 0;
@@ -283,18 +261,16 @@ final class SimScript {
         if (input.inputs() != null) {
             input.inputs().set(pad, tInput - inputStart);
         }
-        // A controller is connected when it reports axes, buttons or POVs (WPILib); unplugged
-        // reports none.
-        // Not hand actions, so on the robot's timeline: a USB unplug, and a radio drop (which stops
-        // controller data too: WPILib's sim keeps the Driver Station attached, so it shows as a
-        // disabled robot with no controller).
+        // Not hand actions, so on the robot's timeline. WPILib reports a controller connected when
+        // it has axes, buttons or POVs. A radio drop also stops controller data, and WPILib's sim
+        // keeps the Driver Station attached, so it shows as disabled with no controller.
         boolean unplugged = (step.events() & (UNPLUGGED_PAD | DS_LOST)) != 0;
         pad.setAxesAvailable(unplugged ? 0 : AXES);
         pad.setButtonsAvailable(unplugged ? 0 : BUTTONS_MASK);
         pad.setPOVsAvailable(unplugged ? 0 : 1);
         DriverStationSim.notifyNewData();
         if (faults != null) {
-            // Simulated device faults active now ("device: fault").
+            // "device: fault" for each active simulated fault.
             Logger.recordOutput("Sim/Faults", faults.describe());
         }
     }

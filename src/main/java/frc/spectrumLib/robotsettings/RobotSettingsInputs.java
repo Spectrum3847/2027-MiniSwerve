@@ -4,10 +4,8 @@ import org.littletonrobotics.junction.LogTable;
 import org.littletonrobotics.junction.inputs.LoggableInputs;
 
 /**
- * Every setting's applied value and source, as an AdvantageKit input: {@code
- * RobotSettings/Values/<group>/ <key>} and {@code RobotSettings/Sources/<group>/<key>}. Replay
- * restores both, so a replayed match runs on the values the robot ran on, whatever the files on the
- * replaying PC say. A key missing from the log (a log from before the setting existed) keeps the
+ * Every setting's applied value and source, as an AdvantageKit input. Replay restores both, so it
+ * runs on the robot's values, not the replaying PC's files. A key missing from the log keeps the
  * value resolved here.
  */
 final class RobotSettingsInputs implements LoggableInputs {
@@ -27,9 +25,6 @@ final class RobotSettingsInputs implements LoggableInputs {
                 case BOOLEAN -> table.put(key, (Boolean) p.get());
                 case STRING -> table.put(key, (String) p.get());
             }
-            // RobotSettings/Sources/<group>/<key>: which layer each value came from: DEFAULT,
-            // DEPLOY,
-            // ROBOT, LOCAL or LIVE.
             table.put("Sources/" + p.path(), p.source().name());
         }
     }

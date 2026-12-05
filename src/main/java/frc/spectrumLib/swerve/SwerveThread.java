@@ -2,22 +2,20 @@ package frc.spectrumLib.swerve;
 
 /**
  * The 250 Hz drivetrain loop: read every device, turn the latest {@link DriveRequest} into module
- * commands using that fresh reading, send them, and queue the sample for the main loop.
+ * commands from that fresh reading, send them, and queue the sample for the main loop.
  *
- * <p>Runs only when there is hardware (real or Phoenix sim); in replay it never starts and the
- * samples come from the log. It never logs (AdvantageKit is main-thread only) and allocates nothing
- * per cycle. Faults are counted and the last message kept, for the main loop to log.
+ * <p>Runs only when there is hardware; in replay it never starts. It never logs (AdvantageKit is
+ * main-thread only) and allocates nothing per cycle. Faults are counted and the last message kept,
+ * for the main loop to log.
  *
  * <p>Three guards keep one bad moment from costing the match: anything a cycle throws (errors
- * included) is caught and the loop goes on; a request the main loop has not renewed for {@link
- * #STALE_REQUEST_SECONDS} is replaced by a controlled stop (a stalled main loop must not leave the
- * robot driving its last stick command); and a request or plan that is not a finite number is
- * dropped and the planner restarted from the measured wheels, because a NaN would otherwise stay in
- * the planner for the rest of the match. The main loop restarts the thread if it ever ends ({@link
- * #alive}, {@link #start}).
+ * included) is caught and the loop goes on; a request not renewed for {@link
+ * #STALE_REQUEST_SECONDS} becomes a controlled stop (a stalled main loop must not leave the robot
+ * driving its last stick command); a non-finite request or plan is dropped and the planner
+ * restarted from the measured wheels, since a NaN would otherwise stay in it. The main loop
+ * restarts the thread if it ends ({@link #alive}, {@link #start}).
  *
- * <p>Over 400 lines: one cycle's path (read, guard, plan, send) is kept in one file so the 250 Hz
- * code can be read top to bottom.
+ * <p>Over 400 lines: one cycle's path (read, guard, plan, send) stays in one file.
  *
  * <p>Index: {@link #start} | {@link #setRequest} | {@link #run} | {@link #computeTargets}
  */
@@ -30,30 +28,27 @@ public final class SwerveThread {
     private final int priority;
 
     private volatile DriveRequest request = DriveRequest.NEUTRAL;
-    private volatile double maxWheelVelocity;
+    private final double maxWheelVelocity;
     private volatile boolean useSetpointGenerator;
     private volatile double rotationLookahead;
     private volatile double maxDriveAcceleration = 10.0;
     private volatile double maxSteerVelocity = 20.0;
     private volatile double busVoltage = 12.0;
 
-    /** Last field heading used (rad), held and advanced while the gyro's samples are stale. */
+    // Last field heading used (rad), held and advanced while the gyro's samples are stale.
     private double heldHeading = Double.NaN;
 
     private volatile double maxSteerAcceleration =
             SwerveSetpointGenerator.DEFAULT_STEER_ACCELERATION;
     private final SwerveSetpointGenerator generator;
 
-    /** Plans by the robot's own acceleration instead of the generator's wheel acceleration. */
     private volatile boolean useRobotAccelerationLimiter;
 
     private volatile double maxAngularAcceleration = 60.0;
     private final RobotAccelerationLimiter limiter;
 
-    /**
-     * The robot's heading in a frame that does not turn (rad), for the limiter: the yaw rate summed
-     * up (the commanded rate while the gyro is stale). Only its changes matter.
-     */
+    // Heading in a non-turning frame (rad) for the limiter: summed yaw rate (the commanded rate
+    // while the gyro is stale). Only its changes matter.
     private double frameHeading;
 
     private final double[] steerVelocity;
@@ -63,27 +58,25 @@ public final class SwerveThread {
     private final double[] robotFx;
     private final double[] robotFy;
 
-    /** Force for the planned acceleration (null: none); replaced by the main thread at boot. */
+    // Null: none. Replaced by the main thread at boot.
     private volatile DriveAccelerationFeedforward accelerationFeedforward;
 
     private final double[] planForce;
 
-    /** How each motor is commanded; replaced (never mutated) by the main thread. */
+    // Replaced (never mutated) by the main thread.
     private volatile ModuleCommands commands;
 
-    /** Turn rate sent last cycle (rad/s), for the turn-acceleration limit. */
+    // Turn rate sent last cycle (rad/s), for the turn-acceleration limit.
     private double lastOmega;
 
     private volatile boolean running;
     private volatile Thread thread;
 
-    /** Sim only: the thread ends at its next cycle, as if it had died. */
     private volatile boolean dieForSim;
 
-    /** Set by {@link #start} on a restart: begin again from the measured wheels. */
     private volatile boolean restarted;
 
-    /** Goes up with every {@link #setRequest}; how the thread knows the main loop is alive. */
+    // Increments with every setRequest: how the thread knows the main loop is alive.
     private volatile long requestSeq;
 
     private long seenRequestSeq = -1;
@@ -93,13 +86,12 @@ public final class SwerveThread {
     private volatile long nonFinite;
 
     /**
-     * How long the last request is obeyed without the main loop renewing it (s). The main loop
-     * sends one every 10 ms; 0.25 s rides out a garbage collection or a slow loop, and a robot at
-     * full speed travels about a meter in it.
+     * How long the last request is obeyed without renewal (s). The main loop sends one every 10 ms;
+     * 0.25 s covers a garbage collection, and a robot at full speed travels about a meter in it.
      */
     public static final double STALE_REQUEST_SECONDS = 0.25;
 
-    /** What a stale request is replaced by: ramp to a stop, robot frame, wheels held. */
+    // Ramp to a stop, robot frame, wheels held.
     private static final DriveRequest STOP = DriveRequest.velocity(0, 0, 0, false, 0, true);
 
     private final double[] zeros;
@@ -111,7 +103,7 @@ public final class SwerveThread {
     private String lastFaultMessage;
     private int faultsInRow;
 
-    /** Failing cycles in a row the motors hold their last setpoint before going neutral. */
+    // Failing cycles in a row the motors hold their last setpoint before going neutral.
     static final int MAX_FAULTS_HOLDING = 25;
 
     private final SwerveSample sample;
@@ -124,9 +116,9 @@ public final class SwerveThread {
     /**
      * @param mx module x positions (m), FL FR BL BR
      * @param my module y positions (m)
-     * @param maxWheelVelocity top wheel speed (m/s); requests are scaled to stay under it
+     * @param maxWheelVelocity top wheel speed (m/s)
      * @param periodSeconds nominal loop period (0.004 for 250 Hz)
-     * @param priority real-time priority for this thread on the robot, 0 for none
+     * @param priority real-time priority on the robot, 0 for none
      */
     public SwerveThread(
             SwerveIO io,
@@ -167,27 +159,21 @@ public final class SwerveThread {
                         periodSeconds);
     }
 
-    /** Fastest a module really turns (rad/s, MK4i free speed ~29) with margin, for the guard. */
+    // Guard limit: fastest a module really turns (rad/s, MK4i free speed ~29) with margin.
     private static final double MAX_REAL_STEER_RATE = 40;
 
-    /** Fastest the robot really spins (rad/s) with margin, for the guard. */
+    // Guard limit: fastest the robot really spins (rad/s) with margin.
     private static final double MAX_REAL_YAW_RATE = 25;
 
     private final SampleGuard guard;
 
-    /**
-     * After a yaw jump (Pigeon reboot), new requests to wait for before trusting the yaw for
-     * field-relative driving again: the main loop's heading offset must first follow the new yaw.
-     * Two, since the first may have been built before the main loop saw the jump.
-     */
+    // After a yaw jump (Pigeon reboot), new requests to wait for before trusting yaw again: the
+    // heading offset must first follow the new yaw. Two, since the first may predate the jump.
     private int yawHoldRequests;
 
     private DriveRequest lastSeenRequest;
 
-    /**
-     * Starts the loop on its own daemon thread: during robot init, and again from the main loop if
-     * the thread ever ends ({@link #alive} false). Does nothing while it is running.
-     */
+    /** Robot init, and again from the main loop if the thread ends. No-op while running. */
     public void start() {
         Thread old = thread;
         if (old != null && old.isAlive()) {
@@ -201,13 +187,12 @@ public final class SwerveThread {
         t.start();
     }
 
-    /** The thread is running (false before {@link #start} and if it has ended). */
     public boolean alive() {
         Thread t = thread;
         return t != null && t.isAlive();
     }
 
-    /** Sim only: ends the thread at its next cycle, to check the main loop restarts it. */
+    /** Sim only: ends the thread at its next cycle, as if it had died. */
     public void dieForSim() {
         dieForSim = true;
     }
@@ -216,42 +201,33 @@ public final class SwerveThread {
         running = false;
     }
 
-    /** Main thread: how each motor is commanded, from the next cycle on. */
+    /** Main thread, from the next cycle on. */
     public void setModuleCommands(ModuleCommands c) {
         commands = c;
     }
 
-    /** Main thread: what to do from the next cycle on. */
+    /** Main thread, from the next cycle on. */
     @SuppressWarnings("NonAtomicVolatileUpdate") // one writer: the main thread
     public void setRequest(DriveRequest r) {
         request = r;
         requestSeq++;
     }
 
-    /** Cycles that ran on a stop because the main loop had not renewed its request, since boot. */
     public long staleRequestCycles() {
         return staleRequestCycleCount;
     }
 
-    /** Requests or plans dropped because they were not finite numbers, since boot. */
     public long nonFinite() {
         return nonFinite;
     }
 
-    public void setMaxWheelVelocity(double metersPerSecond) {
-        maxWheelVelocity = metersPerSecond;
-    }
-
-    /**
-     * Seconds ahead to rotate field-relative requests by the measured yaw rate, compensating
-     * steer/drive lag while spinning. Main thread, at boot.
-     */
+    /** Seconds ahead to rotate field-relative requests by the yaw rate, for lag. Boot only. */
     public void setRotationLookahead(double seconds) {
         rotationLookahead = seconds;
     }
 
     /**
-     * Turns the setpoint generator on or off and sets its limits. Main thread, at boot.
+     * Main thread, at boot.
      *
      * @param maxDriveAcceleration largest wheel speed change (m/s^2)
      * @param maxSteerVelocity fastest module turn (rad/s)
@@ -268,19 +244,15 @@ public final class SwerveThread {
         this.useSetpointGenerator = enabled;
     }
 
-    /**
-     * Limits each wheel's planned speed-up to what its motor can give (null: off). Main thread, at
-     * boot.
-     */
+    /** Null: off. Main thread, at boot. */
     public void setMotorLimit(DriveMotorLimit limit) {
         generator.setMotorLimit(limit);
         limiter.setMotorLimit(limit);
     }
 
     /**
-     * Plans with {@link RobotAccelerationLimiter} instead of the setpoint generator: the robot's
-     * acceleration is limited, not each wheel's. Uses the drive acceleration and steer limits given
-     * to {@link #setSetpointGenerator}. Main thread, at boot.
+     * Plans with {@link RobotAccelerationLimiter} instead of the setpoint generator, using the
+     * limits given to {@link #setSetpointGenerator}. Main thread, at boot.
      *
      * @param maxAngularAcceleration largest turn acceleration (rad/s^2)
      */
@@ -290,19 +262,14 @@ public final class SwerveThread {
     }
 
     /**
-     * Sends the drive force the setpoint generator's planned acceleration needs as feedforward
-     * (null: off). Used only with a planner (generator or limiter), and only when the request
-     * carries no wheel forces of its own (a path follower's already include its acceleration). Main
-     * thread, at boot.
+     * Null: off. Used only with a planner, and only when the request carries no wheel forces (a
+     * path follower's already include its acceleration). Main thread, at boot.
      */
     public void setAccelerationFeedforward(DriveAccelerationFeedforward feedforward) {
         accelerationFeedforward = feedforward;
     }
 
-    /**
-     * Battery voltage for the motor limit (V), from the main loop's logged inputs. Ignored unless
-     * between 6 and 16 V, so a bad reading never plans zero or wild acceleration.
-     */
+    /** Ignored outside 6 to 16 V, so a bad reading never plans zero or wild acceleration. */
     public void setBusVoltage(double volts) {
         if (volts >= 6.0 && volts <= 16.0) {
             busVoltage = volts;
@@ -317,12 +284,10 @@ public final class SwerveThread {
         return lastFault;
     }
 
-    /** Readings rejected as impossible jumps (device reboots), since boot. */
     public long rejectedJumps() {
         return guard.rejected();
     }
 
-    /** Cycles in a row with stale or failed signals. */
     public long staleCycles() {
         return staleCycles;
     }
@@ -340,20 +305,19 @@ public final class SwerveThread {
         try {
             io.open();
         } catch (Throwable e) {
-            // Counted like a cycle fault; the loop below still runs.
             faults++;
             lastFault = e.toString();
         }
         while (running) {
             if (dieForSim) {
                 dieForSim = false;
-                io.close(); // the sim clock must not wait for a thread that is gone
+                io.close(); // the sim clock must not wait for a dead thread
                 return;
             }
             try {
                 io.waitForSample(sample);
                 if (restarted) {
-                    // A new thread after the old one ended: plan from where the wheels are.
+                    // New thread after the old one ended: plan from where the wheels are.
                     restarted = false;
                     haveTargets = false;
                     lastTimestamp = 0;
@@ -365,8 +329,8 @@ public final class SwerveThread {
                     lastSeenRequest = request;
                 }
                 staleCycles = sample.allGood ? 0 : staleCycles + 1;
-                // Late signals never stop the drivetrain (AGENTS.md "Finish the match"): a module
-                // whose readings are stale is planned from its last target instead.
+                // Late signals never stop the drivetrain: a stale module is planned from its last
+                // target.
                 computeTargets(freshRequest());
                 if (finite(sample.targetAngle)) {
                     System.arraycopy(
@@ -377,22 +341,19 @@ public final class SwerveThread {
                 cycles++;
                 faultsInRow = 0;
             } catch (Throwable e) {
-                // Errors too (a StackOverflowError, a missing class): this thread ending would
-                // leave the robot unable to drive for the rest of the match.
+                // Errors too: this thread ending would leave the robot unable to drive.
                 faults++;
                 faultsInRow++;
-                // Reword only when the fault changes: a persistent bug would otherwise build a
-                // string every cycle.
+                // Only when the fault changes: no string per cycle for a persistent bug.
                 if (e.getClass() != lastFaultClass
                         || !java.util.Objects.equals(e.getMessage(), lastFaultMessage)) {
                     lastFaultClass = e.getClass();
                     lastFaultMessage = e.getMessage();
                     lastFault = e.toString();
                 }
-                // A bug in our own code, not a device fault. The motors keep their last setpoint,
-                // so a one-off keeps the robot driving. The one exception to "Finish the match":
-                // if no command can be computed for 0.1 s, holding the last one would drive
-                // blind, so go neutral until a cycle succeeds again.
+                // Our own bug, not a device fault: motors keep their last setpoint, so a one-off
+                // keeps driving. The one exception to "Finish the match": after 0.1 s without a
+                // computable command, holding the last would drive blind, so go neutral.
                 if (faultsInRow >= MAX_FAULTS_HOLDING) {
                     try {
                         io.setNeutral();
@@ -408,9 +369,9 @@ public final class SwerveThread {
     }
 
     /**
-     * The main loop's request, or a controlled stop once it has gone unrenewed for {@link
-     * #STALE_REQUEST_SECONDS}. Counted in cycles, not wall time, so the desktop sim (its own clock)
-     * and a paused debugger behave the same as the robot. Package-private for tests.
+     * The main loop's request, or a controlled stop once unrenewed for {@link
+     * #STALE_REQUEST_SECONDS}. Counted in cycles, not wall time, so the sim clock and a paused
+     * debugger behave like the robot. Package-private for tests.
      */
     @SuppressWarnings("NonAtomicVolatileUpdate") // one writer: this thread
     DriveRequest freshRequest() {
@@ -432,7 +393,7 @@ public final class SwerveThread {
         return STOP;
     }
 
-    /** Restarts the planner from the measured wheels, or from rest if those are not finite. */
+    /** From the measured wheels, or from rest if those are not finite. */
     private void resetGenerator() {
         boolean finite = true;
         for (int i = 0; i < mx.length; i++) {
@@ -445,7 +406,7 @@ public final class SwerveThread {
         }
     }
 
-    /** Both planners start again from these wheels, so either can take over at any time. */
+    // Both planners restart so either can take over at any time.
     private void resetPlanners(double[] velocity, double[] angle) {
         generator.reset(velocity, angle);
         limiter.reset(velocity, angle, frameHeading);
@@ -460,7 +421,7 @@ public final class SwerveThread {
         return true;
     }
 
-    /** Fills the sample's targets from the request and sends them. Package-private for tests. */
+    /** Package-private for tests. */
     @SuppressWarnings("NonAtomicVolatileUpdate") // one writer: this thread
     void computeTargets(DriveRequest r) {
         if (r.mode() == DriveRequest.Mode.VELOCITY
@@ -468,8 +429,7 @@ public final class SwerveThread {
                         && Double.isFinite(r.vy())
                         && Double.isFinite(r.omega())
                         && Double.isFinite(r.headingOffset()))) {
-            // A NaN from upstream (a sensor, a divide) must not reach the planner, where it
-            // would stay: stop instead, and count it.
+            // A NaN must not reach the planner, where it would stay: stop and count it.
             nonFinite++;
             r = STOP;
         }
@@ -492,7 +452,7 @@ public final class SwerveThread {
         java.util.Arrays.fill(wheelForce, 0.0);
         java.util.Arrays.fill(sample.wheelForce, 0.0);
         java.util.Arrays.fill(planForce, 0.0);
-        // Wheels that can push this cycle: driven at the full rate.
+        // Wheels that can push: driven at the full rate.
         ModuleCommands cmd = commands;
         allPushing = true;
         for (int i = 0; i < n; i++) {
@@ -501,12 +461,12 @@ public final class SwerveThread {
         }
         java.util.Arrays.fill(steerVelocity, 0.0);
         sample.setpointFraction = 1.0;
-        // Robot-frame rotation of the request: cos/sin of -heading (identity if robot-relative).
+        // cos/sin of -heading (identity if robot-relative).
         double c = 1.0;
         double s = 0.0;
 
-        // Keep the held heading current in every mode, so a gyro dropout right after the robot
-        // was pushed or spun (neutral, X lock, robot-relative) holds today's heading.
+        // Current in every mode, so a gyro dropout right after the robot was pushed or spun
+        // holds today's heading.
         if (r != lastSeenRequest) {
             lastSeenRequest = r;
             if (yawHoldRequests > 0) {
@@ -538,10 +498,9 @@ public final class SwerveThread {
                 double vx = r.vx();
                 double vy = r.vy();
                 if (r.fieldRelative()) {
-                    // With the gyro down, the main loop sends the odometry heading itself. Between
-                    // the gyro dropping and the main loop noticing (up to ~0.1 s), this sample's
-                    // yaw is stale and extrapolated: hold the last fresh heading and advance it by
-                    // the turn rate we are commanding instead.
+                    // Gyro down: the main loop sends the odometry heading. Until it notices (up
+                    // to ~0.1 s) the yaw is stale: hold the last fresh heading and advance it by
+                    // the commanded turn rate.
                     double heading;
                     if (!r.useGyro()) {
                         heading = r.headingOffset();
@@ -553,14 +512,12 @@ public final class SwerveThread {
                         heading = heldHeading + lastOmega * dt;
                     }
                     heldHeading = heading;
-                    // Aim with the heading the robot will have when the modules get there: the
-                    // steer and drive loops lag, and a spinning robot turns meanwhile.
+                    // Aim with the heading the robot will have when the modules get there.
                     if (r.useGyro() && sample.gyroOk) {
                         heading += sample.angularVelocityZWorld * rotationLookahead;
                     }
                     c = Math.cos(heading);
                     s = Math.sin(heading);
-                    // Field to robot frame: rotate by -heading.
                     double rx = vx * c + vy * s;
                     double ry = -vx * s + vy * c;
                     vx = rx;
@@ -574,13 +531,13 @@ public final class SwerveThread {
                 }
                 double maxAlpha = r.maxAngularAcceleration();
                 if (Double.isFinite(maxAlpha)) {
-                    // Ramp the turn rate from last cycle's; a small floor so it can always stop.
+                    // Small floor so it can always stop.
                     double step = Math.max(0.5, maxAlpha) * dt;
                     omega = Math.max(lastOmega - step, Math.min(lastOmega + step, omega));
                 }
                 lastOmega = omega;
                 SwerveMath.discretize(vx, vy, omega, dt, chassis);
-                // A request may lower this cycle's limits (never raise them).
+                // A request may lower the limits, never raise them.
                 double topSpeed = limit(maxWheelVelocity, r.maxWheelVelocity(), 0.0);
                 double topAccel = limit(maxDriveAcceleration, r.maxDriveAcceleration(), 0.5);
                 if (useRobotAccelerationLimiter) {
@@ -616,7 +573,7 @@ public final class SwerveThread {
                                     planForce);
                         }
                     } else {
-                        // As for the generator below: a non-finite plan never recovers alone.
+                        // As for the generator below.
                         nonFinite++;
                         System.arraycopy(lastTargetAngle, 0, angle, 0, n);
                         java.util.Arrays.fill(velocity, 0.0);
@@ -655,9 +612,8 @@ public final class SwerveThread {
                                     planForce);
                         }
                     } else {
-                        // The plan went non-finite (a NaN reading in its state): it would never
-                        // recover on its own. Hold the last angles at rest this cycle and plan
-                        // from the measured wheels again.
+                        // A non-finite plan never recovers alone: hold the last angles at rest
+                        // and replan from the measured wheels.
                         nonFinite++;
                         System.arraycopy(lastTargetAngle, 0, angle, 0, n);
                         java.util.Arrays.fill(velocity, 0.0);
@@ -674,10 +630,8 @@ public final class SwerveThread {
         }
         boolean planned = useSetpointGenerator || useRobotAccelerationLimiter;
         if (!(planned && r.mode() == DriveRequest.Mode.VELOCITY)) {
-            // A planner already turns the short way and cosine-scales against its own plan;
-            // doing it again here would scale twice and could flip the target against the steer
-            // feedforward.
-            // Where each module points: measured, or last target if its reading is stale.
+            // A planner already optimizes and cosine-scales; doing it again would scale twice.
+            // Measured angle, or last target if its reading is stale.
             for (int i = 0; i < n; i++) {
                 current[i] = sample.moduleOk[i] ? sample.angle[i] : lastTargetAngle[i];
             }
@@ -687,7 +641,6 @@ public final class SwerveThread {
         double[] fx = r.wheelForceFeedforwardX();
         double[] fy = r.wheelForceFeedforwardY();
         if (r.mode() == DriveRequest.Mode.VELOCITY && fx != null && fy != null) {
-            // Into the robot frame.
             double totalX = 0, totalY = 0, torque = 0;
             for (int i = 0; i < n; i++) {
                 robotFx[i] = fx[i] * c + fy[i] * s;
@@ -697,27 +650,22 @@ public final class SwerveThread {
                 torque += mx[i] * robotFy[i] - my[i] * robotFx[i];
             }
             if (!allPushing) {
-                // Wheels that cannot push give their share to the ones that can.
+                // Dead wheels give their share to the others.
                 SwerveMath.distributeWrench(
                         totalX, totalY, torque, mx, my, pushing, robotFx, robotFy);
             }
             for (int i = 0; i < n; i++) {
-                // Onto the wheel's (optimized) direction.
                 wheelForce[i] = robotFx[i] * Math.cos(angle[i]) + robotFy[i] * Math.sin(angle[i]);
             }
         } else {
-            // No forces with the request: the plan's own (all 0 without a generator plan).
+            // The plan's own (0 without a planner).
             System.arraycopy(planForce, 0, wheelForce, 0, n);
         }
         System.arraycopy(wheelForce, 0, sample.wheelForce, 0, n);
         io.setModules(angle, velocity, steerVelocity, wheelForce, commands);
     }
 
-    /**
-     * The lower of the configured limit and a request's. NaN or larger is ignored; a request is
-     * clamped to at least {@code floor} (0 for speed; a small acceleration so the robot can still
-     * slow down).
-     */
+    /** The lower of the configured and requested limits; NaN or larger is ignored. */
     private static double limit(double configured, double requested, double floor) {
         if (!Double.isFinite(requested) || requested >= configured) {
             return configured;
@@ -725,7 +673,7 @@ public final class SwerveThread {
         return Math.max(floor, requested);
     }
 
-    /** Desaturates using only the wheels that push; a free-rolling wheel may exceed top speed. */
+    // A free-rolling wheel may exceed top speed.
     private void desaturatePushing(double[] velocity, double max) {
         double top = 0;
         for (int i = 0; i < velocity.length; i++) {
@@ -741,7 +689,6 @@ public final class SwerveThread {
         }
     }
 
-    /** The sample being filled; for tests. */
     SwerveSample sampleForTest() {
         return sample;
     }

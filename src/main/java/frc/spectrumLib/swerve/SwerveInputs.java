@@ -6,58 +6,44 @@ import org.littletonrobotics.junction.inputs.LoggableInputs;
 /**
  * Everything the drivetrain logic reads, as AdvantageKit inputs: the 250 Hz samples drained this
  * main loop (flattened, sample-major: {@code [s * modules + m]}) and the slow health readings.
- * Replay restores both, so odometry and every decision rerun on exactly what the robot saw.
+ * Replay restores both.
  *
- * <p>Just over 400 lines: one logged table, written and read back key by key in the same order, so
- * the two halves are kept side by side.
+ * <p>Just over 400 lines: one logged table, with toLog and fromLog kept side by side.
  *
  * <p>Index: {@link #samples} | {@link #toLog} | {@link #fromLog}
  */
 public final class SwerveInputs implements LoggableInputs {
     private final int modules;
 
-    /** Samples drained this loop; only the first {@link #count} are valid. */
+    /** Only the first {@link #count} are valid. */
     public final SwerveSample[] samples;
 
     public int count;
     public final SwerveHealth health;
 
-    /** Samples the swerve thread lost because the main loop fell behind, since boot. */
     public long droppedSamples;
 
-    /** Swerve thread cycles that threw, since boot, and the last message. */
     public long threadFaults;
 
     public String lastThreadFault = "";
 
-    /**
-     * Swerve thread cycles in a row with stale or failed signals (logged only: stale modules are
-     * planned from their last target).
-     */
+    /** Logged only: stale modules are planned from their last target. */
     public long staleCycles;
 
-    /** Readings the swerve thread rejected as impossible jumps (device reboots), since boot. */
     public long rejectedJumps;
 
-    /**
-     * The field heading saved before a code restart ({@link HeadingMemory}): heading minus gyro
-     * yaw, the gyro's yaw then (rad) and how old it was at boot (s). NaN when there is none.
-     */
+    /** {@link HeadingMemory} values: offset (rad), yaw (rad), age at boot (s). NaN: none. */
     public double restoreYawOffset = Double.NaN;
 
     public double restoreYaw = Double.NaN;
     public double restoreAgeSeconds = Double.NaN;
 
-    /** Swerve thread cycles completed since boot: the main loop's proof that it is running. */
     public long threadCycles;
 
-    /** The swerve thread exists and has not ended. */
     public boolean threadAlive = true;
 
-    /** Cycles the thread ran a stop because the main loop had not renewed its request. */
     public long staleRequestCycles;
 
-    /** Requests or plans the thread dropped because they were not finite numbers. */
     public long nonFiniteDropped;
 
     public SwerveInputs(int modules, int maxSamplesPerLoop) {
@@ -69,7 +55,6 @@ public final class SwerveInputs implements LoggableInputs {
         health = new SwerveHealth(modules);
     }
 
-    /** One set of log arrays sized for a sample count. */
     private static final class LogArrays {
         final double[] ts;
         final double[] yaw;
@@ -110,13 +95,10 @@ public final class SwerveInputs implements LoggableInputs {
         }
     }
 
-    /**
-     * Log arrays by sample count, made the first time a count is seen and reused after: the logged
-     * arrays must match this loop's count, and AdvantageKit copies what it is given.
-     */
+    // Logged arrays must match this loop's sample count: one set per count, reused.
     private LogArrays[] byCount;
 
-    // Main thread only (toLog runs inside Logger.processInputs).
+    // Main thread only: runs inside Logger.processInputs.
     @Override
     public void toLog(LogTable t) {
         int n = count;
@@ -162,131 +144,99 @@ public final class SwerveInputs implements LoggableInputs {
             a.acceleration[s * 3 + 1] = x.accelerationY;
             a.acceleration[s * 3 + 2] = x.accelerationZ;
         }
-        // Capture time of each 250 Hz sample this loop (s).
+        // Sample arrays are [sample * modules + module]. Units in parentheses.
+        // (s)
         t.put("Samples/Timestamp", ts);
-        // Gyro yaw per sample (rad, continuous).
+        // (rad, continuous)
         t.put("Samples/Yaw", yaw);
-        // Gyro yaw rate per sample (rad/s).
+        // (rad/s)
         t.put("Samples/AngularVelocityZWorld", yawRate);
-        // Every device signal fresh and OK, per sample.
         t.put("Samples/AllGood", good);
-        // Gyro signals fresh and OK, per sample.
         t.put("Samples/GyroOk", gyroOk);
-        // Fraction of the request the setpoint generator allowed, per sample (1 = not limited).
+        // 1 = not limited
         t.put("Samples/SetpointFraction", fraction);
-        // Each module's drive and steer signals fresh and OK, [sample * 4 + module].
         t.put("Samples/ModuleOk", moduleOk);
-        // Wheel travel per sample and module (m), [sample * 4 + module].
+        // (m)
         t.put("Samples/Distance", distance);
-        // Wheel speed per sample and module (m/s).
+        // (m/s)
         t.put("Samples/Velocity", velocity);
-        // Module direction per sample and module (rad).
+        // (rad)
         t.put("Samples/Angle", angle);
-        // Commanded module direction (rad).
+        // (rad)
         t.put("Samples/TargetAngle", targetAngle);
-        // Commanded wheel speed (m/s).
+        // (m/s)
         t.put("Samples/TargetVelocity", targetVelocity);
-        // Drive feedforward force sent, along each wheel (N), [sample * 4 + module].
+        // Along each wheel (N)
         t.put("Samples/WheelForce", wheelForce);
-        // Drive motor torque current per sample and module (A, signed), [sample * 4 + module].
+        // Torque current (A, signed)
         t.put("Samples/DriveCurrent", a.driveCurrent);
-        // Drive motor applied voltage per sample and module (V, signed).
+        // (V, signed)
         t.put("Samples/DriveVoltage", a.driveVoltage);
-        // Steer motor torque current per sample and module (A, signed).
+        // Torque current (A, signed)
         t.put("Samples/SteerCurrent", a.steerCurrent);
-        // Gyro accelerometer x, y, z per sample (m/s^2, gravity included), [sample * 3 + axis].
+        // x, y, z per sample [sample * 3 + axis] (m/s^2, gravity included)
         t.put("Samples/Acceleration", a.acceleration);
 
         SwerveHealth h = health;
-        // Device connected flags, FL FR BL BR.
+        // Per-module arrays are FL FR BL BR.
         t.put("Health/DriveConnected", h.driveConnected);
         t.put("Health/SteerConnected", h.steerConnected);
         t.put("Health/EncoderConnected", h.encoderConnected);
         t.put("Health/PigeonConnected", h.pigeonConnected);
-        // Robot tilt from the Pigeon (rad, WPILib Rotation3d): roll left-side-up, pitch nose-down.
+        // (rad, WPILib Rotation3d)
         t.put("Health/Roll", h.roll);
         t.put("Health/Pitch", h.pitch);
-        // The tilt above is valid: Pigeon connected and its quaternion signals read OK (bool).
         t.put("Health/TiltOk", h.tiltOk);
-        // Each device took its config (boot or a later retry).
         t.put("Health/DriveConfigured", h.driveConfigured);
         t.put("Health/SteerConfigured", h.steerConfigured);
         t.put("Health/EncoderConfigured", h.encoderConfigured);
-        // Steer motors fusing their CANcoder (no fused-sensor faults).
         t.put("Health/FusedOk", h.fusedOk);
-        // Steer rotor and CANcoder disagree (FusedSensorOutOfSync fault), FL FR BL BR.
         t.put("Health/FusedOutOfSync", h.fusedOutOfSync);
-        // Steer motor not getting good CANcoder frames (RemoteSensorDataInvalid fault), FL FR BL
-        // BR.
         t.put("Health/RemoteSensorInvalid", h.remoteSensorInvalid);
-        // CANcoder magnets readable.
         t.put("Health/MagnetOk", h.magnetOk);
-        // CANcoder magnet health: Magnet_Green, Magnet_Orange, Magnet_Red or Magnet_Invalid.
         t.put("Health/MagnetHealth", h.magnetHealth);
-        // CANivore timesync in use.
         t.put("Health/Timesync", h.timesync);
-        // Drivetrain device reboots detected since boot.
         t.put("Health/DeviceResets", h.deviceResets);
-        // Reboots of each steer motor detected since boot (count), FL FR BL BR.
         t.put("Health/SteerResets", h.steerResets);
-        // Signal rates set on every device (false after a reboot until redone).
         t.put("Health/SignalsSet", h.signalsSet);
-        // Drive motors in brake (false: coast), as last applied.
+        // false: coast
         t.put("Health/DriveBrake", h.driveBrake);
-        // Steer motors in brake (false: coast), as last applied.
         t.put("Health/SteerBrake", h.steerBrake);
-        // Steer motor sticky faults since boot, bit mask, FL FR BL BR. Bit 0
-        // RemoteSensorDataInvalid,
-        // 1 RemoteSensorReset, 2 FusedSensorOutOfSync, 3 BootDuringEnable, 4 Undervoltage,
-        // 5 UnstableSupplyV, 6 BridgeBrownout.
+        // Bit masks, bits as SwerveStickyFaults.STEER_BITS / ENCODER_BITS
         t.put("Health/SteerSticky", h.steerSticky);
-        // CANcoder sticky faults since boot, bit mask, FL FR BL BR. Bit 0 BadMagnet,
-        // 1 BootDuringEnable, 2 Undervoltage, 3 Hardware.
         t.put("Health/EncoderSticky", h.encoderSticky);
-        // Clearing the sticky faults at boot: Phoenix status name (OK, or why it failed).
         t.put("Health/StickyClear", h.stickyClear);
-        // Firmware versions read at boot, "major.minor.bugfix.build", FL FR BL BR.
         t.put("Health/DriveFirmware", h.driveFirmware);
         t.put("Health/SteerFirmware", h.steerFirmware);
         t.put("Health/EncoderFirmware", h.encoderFirmware);
-        // Pigeon firmware version read at boot.
         t.put("Health/PigeonFirmware", h.pigeonFirmware);
-        // Swerve thread cycles in a row with stale or failed signals.
         t.put("Thread/StaleCycles", staleCycles);
-        // Motor currents (A).
+        // (A)
         t.put("Health/DriveStatorCurrent", h.driveStatorCurrent);
         t.put("Health/SteerStatorCurrent", h.steerStatorCurrent);
         t.put("Health/DriveSupplyCurrent", h.driveSupplyCurrent);
         t.put("Health/SteerSupplyCurrent", h.steerSupplyCurrent);
-        // Motor temperatures (C).
+        // (C)
         t.put("Health/DriveDeviceTemp", h.driveDeviceTemp);
         t.put("Health/SteerDeviceTemp", h.steerDeviceTemp);
-        // Supply voltage at the drive motors (V).
+        // (V)
         t.put("Health/SupplyVoltage", h.supplyVoltage);
-        // Supply voltage at each drive and steer motor (V), FL FR BL BR: wiring drop per motor.
         t.put("Health/DriveSupplyVoltage", h.driveSupplyVoltage);
         t.put("Health/SteerSupplyVoltage", h.steerSupplyVoltage);
-        // Samples dropped because the main loop fell behind, since boot.
         t.put("Thread/DroppedSamples", droppedSamples);
-        // Swerve thread cycles that threw, since boot.
         t.put("Thread/Faults", threadFaults);
-        // Readings rejected as jumps no robot can make, e.g. a device reboot, since boot (count).
         t.put("Thread/RejectedJumps", rejectedJumps);
-        // Last swerve thread exception message.
         t.put("Thread/LastFault", lastThreadFault);
-        // Field heading saved before a code restart: heading minus gyro yaw (rad), NaN if none.
+        // NaN if none
         t.put("Restore/YawOffset", restoreYawOffset);
-        // The gyro's yaw when that was saved (rad).
         t.put("Restore/Yaw", restoreYaw);
-        // How old the saved heading was at boot (s).
+        // (s)
         t.put("Restore/AgeSeconds", restoreAgeSeconds);
-        // Swerve thread cycles completed since boot (count).
         t.put("Thread/Cycles", threadCycles);
-        // The swerve thread is running (bool); false means it ended and is being restarted.
+        // false: ended and being restarted
         t.put("Thread/Alive", threadAlive);
-        // Cycles run on a stop because the main loop's request went stale, since boot (count).
         t.put("Thread/StaleRequestCycles", staleRequestCycles);
-        // Requests or plans dropped as not finite (NaN, infinite), since boot (count).
+        // NaN or infinite
         t.put("Thread/NonFiniteDropped", nonFiniteDropped);
     }
 
@@ -324,7 +274,7 @@ public final class SwerveInputs implements LoggableInputs {
             System.arraycopy(angle, s * modules, x.angle, 0, modules);
             System.arraycopy(targetAngle, s * modules, x.targetAngle, 0, modules);
             System.arraycopy(targetVelocity, s * modules, x.targetVelocity, 0, modules);
-            if (wheelForce.length >= (s + 1) * modules) { // absent in logs from before it existed
+            if (wheelForce.length >= (s + 1) * modules) { // absent in older logs
                 System.arraycopy(wheelForce, s * modules, x.wheelForce, 0, modules);
             }
             if (driveCurrent.length >= (s + 1) * modules

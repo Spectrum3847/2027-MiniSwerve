@@ -9,17 +9,10 @@ import java.util.Locale;
 import java.util.function.Supplier;
 
 /**
- * Ties the pit-saved file of a hard-stop group (swerve offsets, soft limits) to the robot it was
- * saved on, so a controller moved to another robot does not bring that robot's values with it.
- *
- * <p>The identity is a set of numbers the robot's own devices hold, read at boot before anything
- * writes them. A saved file records the readings that this robot can show at later boots (the
- * {@code afterSave} list). At boot, the file is used only if the readings match one of them.
- * Otherwise, or if the devices could not be read, the file is refused, an alert is raised and the
- * values come from git.
- *
- * <p>The readings are a logged input ({@code RobotSettings/Hardware/<name>}). No WPILib here, so
- * the rules can be unit tested.
+ * Ties the pit-saved file of a hard-stop group to the robot it was saved on. The identity is
+ * numbers the robot's own devices hold, read at boot before anything writes them. A file is used
+ * only if the readings match one of the {@code afterSave} readings it recorded; otherwise it is
+ * refused and the values come from git. No WPILib here, so the rules can be unit tested.
  */
 public final class HardwareStamp {
     /** The key a stamped file keeps its stamp under. Not a setting. */
@@ -32,12 +25,9 @@ public final class HardwareStamp {
     private double[] atBoot;
 
     /**
-     * @param name the log key, e.g. {@code SwerveMagnetOffsets}
-     * @param what what the readings are, for messages, e.g. {@code "swerve CANcoder magnet
-     *     offsets"}
+     * @param what the readings, for messages
      * @param atBoot the readings, or null if a device did not answer
-     * @param tolerance how far a reading may be from a stamped one and still match
-     * @param afterSave the readings this robot may show at a later boot, given what is about to be
+     * @param afterSave the readings this robot may show at a later boot given what is about to be
      *     saved; called on the main thread when a save is prepared
      */
     public HardwareStamp(
@@ -57,7 +47,6 @@ public final class HardwareStamp {
         return name;
     }
 
-    /** The readings at boot, or null if a device did not answer. */
     public double[] atBoot() {
         return atBoot == null ? null : atBoot.clone();
     }
@@ -67,7 +56,6 @@ public final class HardwareStamp {
         atBoot = readings == null ? null : readings.clone();
     }
 
-    /** What a file saved now records. */
     ObjectNode stamp() {
         ObjectNode out = SettingStore.JSON.createObjectNode();
         out.put("what", what);

@@ -21,7 +21,7 @@ public abstract sealed class Setting<T>
         STRING
     }
 
-    /** Group and key names: they become file names, JSON keys, log keys and NT topics. */
+    /** Group and key names become file names, JSON keys, log keys and NT topics. */
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_.-]+");
 
     private final String group;
@@ -93,10 +93,7 @@ public abstract sealed class Setting<T>
         return source;
     }
 
-    /**
-     * Goes up by one each time the value changes, for code that must act on a change (re-sending a
-     * setting to a device, say): keep the last version seen and compare.
-     */
+    /** Goes up by one each time the value changes; compare against the last one seen. */
     public int version() {
         return version;
     }
@@ -132,7 +129,7 @@ public abstract sealed class Setting<T>
         return v;
     }
 
-    /** The value from the layers below the robot-local file: what a save compares against. */
+    /** The value from the layers below the robot-local file. A save compares against it. */
     final T base() {
         return baseValue;
     }

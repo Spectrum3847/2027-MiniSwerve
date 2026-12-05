@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 
-/** A module fault degrades that module only; nothing here can stop the drivetrain. */
+/** A module fault degrades that module only. Nothing here can stop the drivetrain. */
 class ModuleTrustTest {
     private static SwerveHealth healthy() {
         SwerveHealth h = new SwerveHealth(4);
@@ -96,8 +96,8 @@ class ModuleTrustTest {
 
     @Test
     void invalidCancoderFramesAloneKeepTheModuleInOdometry() {
-        // MiniSwerve's steer motors flag their CANcoder frames invalid whenever a module turns;
-        // the motor steers from its rotor meanwhile, so the angle is still good.
+        // MiniSwerve's steer motors flag their CANcoder frames invalid whenever a module turns.
+        // The motor steers from its rotor meanwhile, so the angle is still good.
         ModuleTrust t = new ModuleTrust("Test/Modules", 4);
         SwerveHealth h = healthy();
         t.update(h);
@@ -120,7 +120,7 @@ class ModuleTrustTest {
         h.fusedOk[1] = false;
         t.update(h);
         assertEquals(ModuleMode.NORMAL, t.modes()[1]);
-        // Then the steer motor reboots and is reconfigured between two health readings: it has
+        // Then the steer motor reboots and is reconfigured between two health readings. It has
         // lost the rotor angle and has no CANcoder to get it from.
         h.steerResets[1] = 1;
         t.update(h);

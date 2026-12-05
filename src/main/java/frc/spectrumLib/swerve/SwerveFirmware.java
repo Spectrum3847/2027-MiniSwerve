@@ -8,17 +8,15 @@ import com.ctre.phoenix6.hardware.Pigeon2;
 import com.ctre.phoenix6.hardware.TalonFX;
 
 /**
- * Each swerve device's firmware version, read once at boot ("major.minor.bugfix.build"). A steer
- * motor and its CANcoder on firmware that does not match each other or the Phoenix library can
- * mistrust the fused sensor's data, so the versions are logged inputs.
+ * Each device's firmware version ("major.minor.bugfix.build"), read once at boot. Mismatched steer
+ * motor and CANcoder firmware can mistrust the fused sensor, so the versions are logged.
  *
- * <p>Blocking (waits for each device's version frames): boot only, before {@code
- * optimizeBusUtilization} turns those frames off.
+ * <p>Blocking: boot only, before {@code optimizeBusUtilization} turns the version frames off.
  */
 final class SwerveFirmware {
     private SwerveFirmware() {}
 
-    /** How long to wait for one device's version (s). A missing device costs this once at boot. */
+    // A missing device costs this once at boot.
     private static final double TIMEOUT_S = 0.25;
 
     static String of(TalonFX d) {

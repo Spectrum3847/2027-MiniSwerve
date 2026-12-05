@@ -50,9 +50,7 @@ class Pn532Test {
                 Pn532.hex(Pn532.buildFrame(0x4A, new byte[] {1, 0})));
     }
 
-    /**
-     * Bytes captured from the bench reader (CH340 + PN532 v1.6) with a MIFARE Classic tag on it.
-     */
+    /** Captured from the bench reader (CH340 + PN532 v1.6) with a MIFARE Classic tag. */
     @Test
     void parsesCapturedTagReply() throws Exception {
         FakeTransport t = new FakeTransport();

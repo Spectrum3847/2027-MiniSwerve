@@ -6,22 +6,17 @@ import org.littletonrobotics.junction.Logger;
  * What each module can still do ({@link ModuleMode}) and which modules odometry can trust, from
  * logged inputs only (so replay agrees).
  *
- * <p>Driving never stops for a module fault (AGENTS.md "Finish the match"): a bad drive motor makes
- * its module {@link ModuleMode#STEER_ONLY}; a bad steer motor, or an angle never known since boot,
- * makes it {@link ModuleMode#COAST}; the rest keep driving. A CANcoder lost after boot does not
- * change the mode: the steer motor keeps the angle from its own rotor. A steer motor that reboots
- * has lost that rotor angle, so its angle counts as unknown again until the CANcoder gives it back:
- * with the CANcoder also gone, the module coasts instead of steering to a wrong angle and dragging
- * the other three.
+ * <p>Driving never stops for a module fault: a bad drive motor makes its module {@link
+ * ModuleMode#STEER_ONLY}; a bad steer motor, or an angle never known since boot, makes it {@link
+ * ModuleMode#COAST}. A CANcoder lost after boot does not change the mode, because the steer motor
+ * keeps the angle from its rotor. A steer motor that reboots loses that rotor angle, so the angle
+ * is unknown until the CANcoder gives it back; if the CANcoder is gone too, the module coasts
+ * instead of steering to a wrong angle and dragging the others.
  *
- * <p>Odometry is stricter: it uses a module only when it is {@link ModuleMode#NORMAL}, its CANcoder
- * is connected and readable, its rotor and CANcoder agree (no FusedSensorOutOfSync), and that
- * sample's signals were fresh. A steer motor that only reports its CANcoder frames invalid
- * (RemoteSensorDataInvalid) stays in odometry: it is steering from its rotor meanwhile, so the
- * angle we read is still good. MiniSwerve's steer motors raise that fault 20-35% of the time while
- * turning, and dropping them for it left odometry with no modules for a fifth of a drive.
- *
- * <p>Logged under {@code <prefix>/}: {@code Mode}, {@code Trusted}, {@code AbsoluteAngleKnown}.
+ * <p>Odometry is stricter: a module needs {@link ModuleMode#NORMAL}, a connected and readable
+ * CANcoder, rotor and CANcoder in agreement (no FusedSensorOutOfSync), and fresh signals. A steer
+ * motor that only reports RemoteSensorDataInvalid stays in: it steers from its rotor meanwhile, the
+ * angle we read is still good, and the fault fires often while turning.
  */
 public final class ModuleTrust {
     private final String prefix;
@@ -62,18 +57,18 @@ public final class ModuleTrust {
         return changed;
     }
 
-    /** How the swerve thread should command each motor (new object only when it changes). */
+    /** A new object only when it changes. */
     public ModuleCommands commands() {
         return commands;
     }
 
-    /** Updates modes and trust from health. Call once per main loop, after inputs. */
+    /** Once per main loop, after inputs. */
     public void update(SwerveHealth h) {
         boolean changed = false;
         for (int i = 0; i < n; i++) {
             boolean encoder = h.encoderConnected[i] && h.encoderConfigured[i] && h.magnetOk[i];
             if (h.steerResets[i] != seenSteerResets[i]) {
-                // The steer motor rebooted: what it knew of its angle is gone.
+                // Rebooted: its rotor angle is gone.
                 seenSteerResets[i] = h.steerResets[i];
                 absoluteKnown[i] = false;
             }
@@ -81,10 +76,8 @@ public final class ModuleTrust {
                 absoluteKnown[i] = true;
             }
             boolean steerUsable = h.steerConnected[i] && h.steerConfigured[i] && absoluteKnown[i];
-            // An out-of-sync fault (rotor and CANcoder disagree) does not stop the module: Phoenix
-            // re-syncs to the CANcoder, which is on the module shaft and right after a gear or
-            // belt skip. Only odometry stops trusting the module until it clears. A bad CANcoder
-            // (magnet) with a good rotor is the planned rotor-only fallback.
+            // Out of sync does not stop the module: Phoenix re-syncs to the CANcoder, which is on
+            // the module shaft. Only odometry distrusts it until it clears.
             boolean driveUsable = h.driveConnected[i] && h.driveConfigured[i];
             ModuleMode m =
                     !steerUsable
@@ -94,8 +87,7 @@ public final class ModuleTrust {
                 mode[i] = m;
                 changed = true;
             }
-            // Keep commanding what can still help; coast only what could do harm. A motor that
-            // has taken its config keeps its real command even when we cannot hear it.
+            // Coast only what could do harm; a configured motor keeps its command even unheard.
             boolean steerCmd = h.steerConfigured[i] && absoluteKnown[i];
             boolean driveCmd = h.driveConfigured[i] && steerUsable;
             changed |= set(cmdSteer, i, steerCmd);
@@ -114,15 +106,13 @@ public final class ModuleTrust {
                             cmdDriveSlow.clone(),
                             cmdSteerSlow.clone());
         }
-        // What each module can still do: NORMAL, STEER_ONLY (drive out), COAST (steer out).
         Logger.recordOutput(prefix + "/Mode", modeNames);
-        // Modules odometry may use (health only; each sample also needs fresh signals).
+        // Health only; each sample also needs fresh signals
         Logger.recordOutput(prefix + "/Trusted", trusted);
-        // Each module's absolute angle has been good at least once since boot.
         Logger.recordOutput(prefix + "/AbsoluteAngleKnown", absoluteKnown);
     }
 
-    /** Per-module weights for one sample: 1 if trusted and fresh, else 0. Reused array. */
+    /** 1 if trusted and fresh, else 0. Reused array. */
     public double[] weights(SwerveSample s) {
         for (int i = 0; i < n; i++) {
             weight[i] = trusted[i] && s.moduleOk[i] ? 1.0 : 0.0;
@@ -130,19 +120,18 @@ public final class ModuleTrust {
         return weight;
     }
 
-    /** A copy of each module's mode, for the swerve thread. */
     public ModuleMode[] modes() {
         return mode.clone();
     }
 
-    /** Goes up by one whenever any module's mode or commands change. */
+    /** Increments whenever any module's mode or commands change. */
     public int version() {
         return version;
     }
 
     /** Modules not in {@link ModuleMode#NORMAL}, for alerts; empty when all are. */
     public String degradedSummary(String[] names) {
-        // Built only when a mode changes; called every loop.
+        // Cached: called every loop.
         if (summaryVersion == version && summary != null) {
             return summary;
         }

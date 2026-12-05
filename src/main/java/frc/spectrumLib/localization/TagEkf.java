@@ -13,35 +13,30 @@ import org.wpilib.math.util.MathUtil;
 
 /**
  * An extended Kalman filter over (x, y, heading) that takes every camera's tags one at a time, in
- * the style of 971's AOS localizer: each tag is a bearing and a distance from its camera, so a
- * single or far tag still corrects the pose at a low weight instead of being thrown away, and every
- * camera feeds the same estimate.
+ * the style of 971's AOS localizer. Each tag is a bearing and a distance from its camera, so a
+ * single or far tag still corrects the pose at a low weight.
  *
  * <ul>
  *   <li><b>Predict</b> on every odometry sample: wheel translation, gyro heading change. Variance
  *       grows with distance driven, and more when the modules disagree with each other or with the
  *       gyro (slip). Heading gets very little.
  *   <li><b>Correct</b> per tag, at the frame's capture time. About {@link #HISTORY_SECONDS} of
- *       states are kept; a frame is inserted at its time and odometry and later frames are replayed
+ *       states are kept. A frame is inserted at its time and odometry and later frames are replayed
  *       over it, so the result does not depend on arrival order.
  *   <li><b>Reject</b> a tag whose innovation fails a chi-squared test. If tags keep failing for
  *       {@link #RELOCALIZE_SECONDS}, the covariance is widened so the cameras can pull it back.
  * </ul>
  *
- * <p>Noise values are starting points to tune against logs, not measured.
+ * <p>Noise values are starting points to tune against logs.
  */
-// Over 400 lines: ported unchanged from FM's tested TagEkf so its replay results still hold; split
-// it when we next change it.
+// Over 400 lines: predict, correct and history replay share one state. The math is FM's tested
+// TagEkf, so port fixes to and from it by hand.
 public class TagEkf {
 
     static final double HISTORY_SECONDS = 1.5;
     private static final int CAPACITY = 1024;
 
-    /**
-     * Translation variance per metre driven (m²/m): ~4 cm after 1 m. Odometry, heading, bearing,
-     * range and timing values re-tuned in TagEkfTuner on 9 TXMAN1 logs with MountEstimator on:
-     * held-out p90 0.138 -> 0.122 m, NIS 0.75 -> 1.9 (docs/pose-improvements.md).
-     */
+    /** Translation variance per metre driven (m²/m): ~4 cm after 1 m. */
     static final double ODOM_VAR_PER_METER = 0.0018;
 
     /** Translation variance per metre of slip (m²/m). */
@@ -53,10 +48,7 @@ public class TagEkf {
     /** Heading variance per radian turned (rad²/rad). */
     static final double HEADING_VAR_PER_RADIAN = 9.6e-4;
 
-    /**
-     * Bearing std-dev on the optical axis. Was 1 deg, mostly covering mount-yaw error; with
-     * MountEstimator correcting the mounts the tags are good to ~0.25 deg.
-     */
+    /** Bearing std-dev on the optical axis. */
     static final double BEARING_STD_RAD = Math.toRadians(0.25);
 
     static final double RANGE_STD_BASE_M = 0.005;
@@ -88,7 +80,7 @@ public class TagEkf {
      * The noise model, so replay (TagEkfTuner) can sweep it. {@link #DEFAULT} is the constants
      * above.
      *
-     * @param slipYawWeight weight of the wheel-vs-gyro rotation gap in the slip term (1 = as built)
+     * @param slipYawWeight weight of the wheel-vs-gyro rotation gap in the slip term (1 = default)
      */
     public record Noise(
             double odomVarPerMeter,
@@ -117,41 +109,6 @@ public class TagEkf {
 
     private final Noise noise;
 
-    /** Per-camera tag counts, and this loop's residuals of the tags that passed. */
-    public static final class CameraStats {
-        public long accepted;
-        public long rejected;
-
-        /** Whether the residual arrays were last logged non-empty, so they're cleared once. */
-        boolean loggedResiduals;
-
-        private double[] bearingResidualsDeg = new double[8];
-        private double[] rangeResidualsM = new double[8];
-        private int loopCount;
-
-        private void add(double bearingDeg, double rangeM) {
-            if (loopCount == bearingResidualsDeg.length) {
-                bearingResidualsDeg = java.util.Arrays.copyOf(bearingResidualsDeg, loopCount * 2);
-                rangeResidualsM = java.util.Arrays.copyOf(rangeResidualsM, loopCount * 2);
-            }
-            bearingResidualsDeg[loopCount] = bearingDeg;
-            rangeResidualsM[loopCount] = rangeM;
-            loopCount++;
-        }
-
-        public double[] bearingResidualsDeg() {
-            return java.util.Arrays.copyOf(bearingResidualsDeg, loopCount);
-        }
-
-        public double[] rangeResidualsM() {
-            return java.util.Arrays.copyOf(rangeResidualsM, loopCount);
-        }
-
-        public int loopCount() {
-            return loopCount;
-        }
-    }
-
     /** A tag reduced to what the update needs. Robot frame, camera at (cx, cy). */
     private record Measured(
             String camera,
@@ -172,12 +129,6 @@ public class TagEkf {
         final double varXy;
         final double varTheta;
         boolean inflate;
-
-        /** A one-axis position measurement: px, py the unit normal, ptheta the value, varXy. */
-        boolean axis;
-
-        /** A frame of tag corners instead of tags. */
-        CornerSighting[] corners;
 
         Correction(double time, Measured[] tags) {
             this(time, tags, 0, 0, 0, 0, 0);
@@ -222,11 +173,6 @@ public class TagEkf {
 
     private final double[] preCov = new double[CAPACITY * 9];
 
-    /** State and covariance after each sample's corrections, before the next prediction. */
-    private final double[] postState = new double[CAPACITY * 3];
-
-    private final double[] postCov = new double[CAPACITY * 9];
-
     /** Self-checking uncertainty: mean frame NIS above this widens P first. 0 = off. */
     private double adaptiveNis = 0;
 
@@ -243,7 +189,6 @@ public class TagEkf {
     private boolean haveOdometry = false;
     private double lastGyro;
     private final double[] lastDistances;
-    private double odometryNoiseScale = 1.0;
 
     private boolean seeded = false;
 
@@ -258,7 +203,6 @@ public class TagEkf {
     private long relocalizations = 0;
     private long nonFiniteSamples = 0;
     private final Map<String, Long> rejectionCounts = new LinkedHashMap<>();
-    private final Map<String, CameraStats> cameraStats = new LinkedHashMap<>();
 
     private final double[] moduleDx;
     private final double[] moduleDy;
@@ -301,28 +245,12 @@ public class TagEkf {
         p[8] = UNSEEDED_VAR;
     }
 
-    /**
-     * Multiplies odometry translation variance, e.g. while the robot is tilted on a bump.
-     *
-     * @param scale 1 for normal driving
-     */
-    public void setOdometryNoiseScale(double scale) {
-        odometryNoiseScale = scale;
-    }
-
-    /**
-     * Predicts with one odometry sample.
-     *
-     * @param timestampSeconds sample time
-     * @param gyro gyro yaw
-     * @param positions module positions, same order as the locations
-     */
+    /** Predicts with one odometry sample; positions are in the order of the locations. */
     public void addOdometry(
             double timestampSeconds, Rotation2d gyro, SwerveModulePosition[] positions) {
         double g = gyro.getRadians();
-        // A sample that is not all finite numbers is dropped whole: one NaN in the state would
-        // stay for the rest of the match (every later tag fails its gate without a reason, and a
-        // re-seed test against a NaN pose is never true).
+        // Drop a non-finite sample whole: one NaN in the state would stay for the match, failing
+        // every later gate and every re-seed test.
         boolean finite = Double.isFinite(timestampSeconds) && Double.isFinite(g);
         for (int i = 0; i < modules && finite; i++) {
             finite =
@@ -334,9 +262,8 @@ public class TagEkf {
             return;
         }
         if (haveOdometry && size > 0) {
-            // Time never runs backwards in the history: a sample stamped before the newest (clock
-            // offset jitter) would make later frames replay from the wrong sample and apply a
-            // correction twice, and a big step back would turn every frame away as too old.
+            // Time never runs backwards in the history: an earlier stamp (clock jitter) would
+            // replay later frames from the wrong sample and apply a correction twice.
             timestampSeconds = Math.max(timestampSeconds, newestTime());
         }
         if (!haveOdometry) {
@@ -393,13 +320,9 @@ public class TagEkf {
 
         double dt = Math.max(0, timestampSeconds - newestTime());
         double varXy =
-                (noise.odomVarPerMeter() * Math.hypot(lx, ly) + noise.slipVarPerMeter() * slip)
-                        * odometryNoiseScale;
+                noise.odomVarPerMeter() * Math.hypot(lx, ly) + noise.slipVarPerMeter() * slip;
         double varTheta =
                 noise.headingVarPerSecond() * dt + noise.headingVarPerRadian() * Math.abs(dGyro);
-        if (size > 0) {
-            storePost(index(size - 1));
-        }
         predict(s, p, lx, ly, dGyro, varXy, varTheta);
         while (size > 0 && sampleTime[oldest] < timestampSeconds - HISTORY_SECONDS) {
             dropOldest();
@@ -410,11 +333,7 @@ public class TagEkf {
         pushSample(timestampSeconds, lx, ly, dGyro, dt, varXy, varTheta);
     }
 
-    /**
-     * Hard-resets the pose (auto start, driver reorient). Frames captured before it are dropped.
-     *
-     * @param pose the new pose
-     */
+    /** Hard-resets the pose (auto start, driver reorient); earlier frames are dropped. */
     public void reset(Pose2d pose) {
         s[0] = pose.getX();
         s[1] = pose.getY();
@@ -436,31 +355,8 @@ public class TagEkf {
     }
 
     /**
-     * Applies a one-axis position measurement: {@code nx * x + ny * y = value}, for field knowledge
-     * such as a bump crossing or a wall the robot can't be past. Needs a seeded filter.
-     *
-     * @param timestampSeconds when it held
-     * @param nx unit normal, x
-     * @param ny unit normal, y
-     * @param value the measured projection, metres
-     * @param std its std-dev, metres
-     * @return false if it fell outside the history or the filter isn't seeded
-     */
-    public boolean addAxis(
-            double timestampSeconds, double nx, double ny, double value, double std) {
-        if (!seeded) {
-            return false;
-        }
-        Correction c = new Correction(clampTime(timestampSeconds), null, nx, ny, value, sq(std), 0);
-        c.axis = true;
-        return insert(c, "Axis");
-    }
-
-    /**
      * Applies a whole-pose measurement at its capture time (the seed every track shares).
      *
-     * @param pose measured pose
-     * @param timestampSeconds capture time
      * @param xyStd translation std-dev, metres
      * @param thetaStd heading std-dev, radians
      */
@@ -482,18 +378,14 @@ public class TagEkf {
         }
     }
 
-    /**
-     * Applies one camera frame's tags. They must share one capture time.
-     *
-     * @param frame the frame's tags
-     */
+    /** Applies one camera frame's tags. They must share one capture time. */
     public void addFrame(List<TagSighting> frame) {
         if (frame.isEmpty()) {
             return;
         }
         if (!seeded) {
             for (TagSighting t : frame) {
-                reject(t.camera(), "Not Seeded");
+                reject("Not Seeded");
             }
             return;
         }
@@ -501,7 +393,7 @@ public class TagEkf {
         for (TagSighting t : frame) {
             Measured m = measure(t);
             if (m == null) {
-                reject(t.camera(), "Range");
+                reject("Range");
             } else {
                 kept.add(m);
             }
@@ -513,7 +405,7 @@ public class TagEkf {
                 new Correction(
                         clampTime(frame.get(0).timestampSeconds()), kept.toArray(new Measured[0]));
         if (Double.isNaN(lastGoodFrameTime)) {
-            lastGoodFrameTime = c.time; // reset before any odometry: count from the first frame
+            lastGoodFrameTime = c.time; // reset before any odometry to count from the first frame
         }
         if (rejectsSinceGoodFrame >= RELOCALIZE_MIN_REJECTS
                 && c.time - lastGoodFrameTime >= RELOCALIZE_SECONDS) {
@@ -523,43 +415,8 @@ public class TagEkf {
             lastGoodFrameTime = c.time;
         }
         if (!insert(c, null)) {
-            for (Measured m : c.tags) {
-                reject(m.camera(), size == 0 ? "No Odometry" : "Too Old");
-            }
-        }
-    }
-
-    /**
-     * Applies one camera frame's tags as corner pixels (eight measurements per tag), gated per tag
-     * at the 8-dof equivalent of {@code gateChi2}. They must share one capture time.
-     *
-     * @param frame the frame's tags
-     */
-    public void addCornerFrame(List<CornerSighting> frame) {
-        if (frame.isEmpty()) {
-            return;
-        }
-        if (!seeded) {
-            for (CornerSighting t : frame) {
-                reject(t.camera(), "Not Seeded");
-            }
-            return;
-        }
-        Correction c = new Correction(clampTime(frame.get(0).timestampSeconds()), null);
-        c.corners = frame.toArray(new CornerSighting[0]);
-        if (Double.isNaN(lastGoodFrameTime)) {
-            lastGoodFrameTime = c.time; // reset before any odometry: count from the first frame
-        }
-        if (rejectsSinceGoodFrame >= RELOCALIZE_MIN_REJECTS
-                && c.time - lastGoodFrameTime >= RELOCALIZE_SECONDS) {
-            c.inflate = true;
-            relocalizations++;
-            rejectsSinceGoodFrame = 0;
-            lastGoodFrameTime = c.time;
-        }
-        if (!insert(c, null)) {
-            for (CornerSighting t : frame) {
-                reject(t.camera(), size == 0 ? "No Odometry" : "Too Old");
+            for (int i = 0; i < c.tags.length; i++) {
+                reject(size == 0 ? "No Odometry" : "Too Old");
             }
         }
     }
@@ -589,8 +446,7 @@ public class TagEkf {
 
     /** Inserts a correction in time order and replays from it; false if outside the history. */
     private boolean insert(Correction c, String rejectAs) {
-        // !(>=) also turns away a NaN time, which would sit in the list and block every later
-        // correction.
+        // !(>=) also turns away a NaN time, which would block every later correction.
         if (size == 0 || !(c.time >= sampleTime[oldest])) {
             if (rejectAs != null) {
                 countRejection(rejectAs + (size == 0 ? " (No Odometry)" : " (Too Old)"));
@@ -624,7 +480,6 @@ public class TagEkf {
         for (int j = k; j < size; j++) {
             int ij = index(j);
             if (j > k) {
-                storePost(index(j - 1));
                 predict(
                         s,
                         p,
@@ -649,28 +504,6 @@ public class TagEkf {
             p[4] += sq(RELOCALIZE_XY_STD_M);
             p[8] += sq(RELOCALIZE_THETA_STD_RAD);
         }
-        if (c.axis) {
-            correctAxis(c);
-            return;
-        }
-        if (c.corners != null) {
-            boolean rec = c == recording;
-            int ok = 0;
-            for (CornerSighting t : c.corners) {
-                if (correctCorners(t, rec)) {
-                    ok++;
-                }
-            }
-            if (rec) {
-                if (2 * ok >= c.corners.length) {
-                    rejectsSinceGoodFrame = 0;
-                    lastGoodFrameTime = c.time;
-                } else {
-                    rejectsSinceGoodFrame += c.corners.length - ok;
-                }
-            }
-            return;
-        }
         if (c.tags == null) {
             correctPose(c);
             return;
@@ -680,14 +513,13 @@ public class TagEkf {
         double omega = dt > 0 ? Math.abs(sampleDtheta[sample]) / dt : 0;
         boolean record = c == recording;
         if (adaptiveNis > 0) {
-            // Self-checking uncertainty: if this frame's tags sit, on average, further from the
-            // estimate than its covariance allows, the covariance is too small: widen it in
-            // proportion before using them. Deterministic, so replay reproduces it.
+            // Self-checking uncertainty: tags further from the estimate than P allows mean P is
+            // too small, so widen it in proportion first. Deterministic, so replay matches.
             double sum = 0;
             int n = 0;
             double[] out = new double[3];
             for (Measured m : c.tags) {
-                out[2] = 0; // correctTag may return early; never count the last tag's twice
+                out[2] = 0; // correctTag may return early, so never count the last tag's twice
                 correctTag(m, speed, omega, false, out);
                 if (out[2] > 0) {
                     sum += Math.min(out[2], 100);
@@ -713,132 +545,6 @@ public class TagEkf {
                 lastGoodFrameTime = c.time;
             } else {
                 rejectsSinceGoodFrame += c.tags.length - accepted;
-            }
-        }
-    }
-
-    /** 8-dof chi-squared at the same tail as the 2-dof {@link #GATE_CHI2} (99.9%). */
-    static final double GATE_CHI2_8 = 26.12;
-
-    /**
-     * One tag's four corners: pixels matched to the nearest predicted corner, numeric Jacobian,
-     * information-form update (only 3x3 inverses: R is diagonal). False if gated out.
-     */
-    private boolean correctCorners(CornerSighting t, boolean record) {
-        int n = t.pixels().length;
-        double[][] pred = new double[n][];
-        for (int i = 0; i < n; i++) {
-            pred[i] = t.project(s[0], s[1], s[2], t.fieldCorners()[i]);
-            if (pred[i] == null) {
-                return false;
-            }
-        }
-        // Match each detected corner to a predicted one by shape about each set's centre (orders
-        // differ by convention, and an offset bigger than half the tag would pair neighbours).
-        double pcu = 0;
-        double pcv = 0;
-        double dcu = 0;
-        double dcv = 0;
-        for (int i = 0; i < n; i++) {
-            pcu += pred[i][0] / n;
-            pcv += pred[i][1] / n;
-            dcu += t.pixels()[i][0] / n;
-            dcv += t.pixels()[i][1] / n;
-        }
-        int[] match = new int[n];
-        boolean[] used = new boolean[n];
-        for (int i = 0; i < n; i++) {
-            int best = -1;
-            double bestD = Double.POSITIVE_INFINITY;
-            for (int j = 0; j < n; j++) {
-                double d =
-                        sq((t.pixels()[i][0] - dcu) - (pred[j][0] - pcu))
-                                + sq((t.pixels()[i][1] - dcv) - (pred[j][1] - pcv));
-                if (!used[j] && d < bestD) {
-                    bestD = d;
-                    best = j;
-                }
-            }
-            used[best] = true;
-            match[i] = best;
-        }
-        int m = 2 * n;
-        double[] nu = new double[m];
-        double[][] h = new double[m][3];
-        double[] eps = {1e-4, 1e-4, 1e-5};
-        for (int i = 0; i < n; i++) {
-            double[] pr = pred[match[i]];
-            nu[2 * i] = t.pixels()[i][0] - pr[0];
-            nu[2 * i + 1] = t.pixels()[i][1] - pr[1];
-            for (int k = 0; k < 3; k++) {
-                double[] st = {s[0], s[1], s[2]};
-                st[k] += eps[k];
-                double[] q = t.project(st[0], st[1], st[2], t.fieldCorners()[match[i]]);
-                if (q == null) {
-                    return false;
-                }
-                h[2 * i][k] = (q[0] - pr[0]) / eps[k];
-                h[2 * i + 1][k] = (q[1] - pr[1]) / eps[k];
-            }
-        }
-        double rInv = 1 / sq(t.pixelStd());
-        // Information form: P+ = (P^-1 + Hᵀ R^-1 H)^-1, x+ = x + P+ Hᵀ R^-1 ν.
-        double[] info = inverse3(p);
-        double[] htrnu = new double[3];
-        for (int r = 0; r < m; r++) {
-            for (int a = 0; a < 3; a++) {
-                htrnu[a] += h[r][a] * rInv * nu[r];
-                for (int b = 0; b < 3; b++) {
-                    info[a * 3 + b] += h[r][a] * rInv * h[r][b];
-                }
-            }
-        }
-        double[] post = inverse3(info);
-        // NIS by Woodbury: νᵀ S^-1 ν = νᵀR^-1ν - (HᵀR^-1ν)ᵀ P+ (HᵀR^-1ν).
-        double nis = 0;
-        for (double v : nu) {
-            nis += v * v * rInv;
-        }
-        nis -= dot3(htrnu, mulVec3(post, htrnu));
-        if (!(nis <= GATE_CHI2_8 * noise.gateChi2() / GATE_CHI2)) {
-            if (record) {
-                reject(t.camera(), "Innovation");
-            }
-            return false;
-        }
-        double[] dx = mulVec3(post, htrnu);
-        s[0] += dx[0];
-        s[1] += dx[1];
-        s[2] = MathUtil.angleModulus(s[2] + dx[2]);
-        System.arraycopy(post, 0, p, 0, 9);
-        if (record) {
-            acceptedCount++;
-            statsFor(t.camera()).accepted++;
-        }
-        return true;
-    }
-
-    /** Scalar update, H = [nx, ny, 0]. */
-    private void correctAxis(Correction c) {
-        double[] h = {c.px, c.py, 0};
-        double[] ph = mulVec3(p, h);
-        double sv = dot3(h, ph) + c.varXy;
-        double v = c.ptheta - (c.px * s[0] + c.py * s[1]);
-        double[] k = {ph[0] / sv, ph[1] / sv, ph[2] / sv};
-        s[0] += k[0] * v;
-        s[1] += k[1] * v;
-        s[2] = MathUtil.angleModulus(s[2] + k[2] * v);
-        // Joseph form: (I-KH)P(I-KH)ᵀ + K r Kᵀ.
-        double[] ikh = new double[9];
-        for (int i = 0; i < 3; i++) {
-            for (int j = 0; j < 3; j++) {
-                ikh[i * 3 + j] = (i == j ? 1 : 0) - k[i] * h[j];
-            }
-        }
-        double[] joseph = mul3(mul3(ikh, p), transpose3(ikh));
-        for (int i = 0; i < 3; i++) {
-            for (int j = 0; j < 3; j++) {
-                p[i * 3 + j] = joseph[i * 3 + j] + k[i] * c.varXy * k[j];
             }
         }
     }
@@ -869,95 +575,6 @@ public class TagEkf {
     public void setAdaptive(double nis, double gain) {
         adaptiveNis = nis;
         adaptiveGain = gain;
-    }
-
-    /**
-     * Fixed-lag smoothed state and covariance at {@code t}: an RTS backward pass over the history,
-     * so tags seen after {@code t} also correct it. Within the last {@link #HISTORY_SECONDS}.
-     *
-     * @return {x, y, theta, P (9)}, or null outside the history
-     */
-    public double[] smoothedAt(double t) {
-        if (size == 0 || t < sampleTime[oldest]) {
-            return null;
-        }
-        double[] xs = s.clone(); // the newest sample's posterior is the current state
-        double[] ps = p.clone();
-        int j = size - 1;
-        while (j > 0 && sampleTime[index(j)] > t) {
-            int i = index(j - 1);
-            int i1 = index(j);
-            double[] xf = java.util.Arrays.copyOfRange(postState, i * 3, i * 3 + 3);
-            double[] pf = java.util.Arrays.copyOfRange(postCov, i * 9, i * 9 + 9);
-            double[] xp = java.util.Arrays.copyOfRange(preState, i1 * 3, i1 * 3 + 3);
-            double[] pp = java.util.Arrays.copyOfRange(preCov, i1 * 9, i1 * 9 + 9);
-            // F at sample j (predict's Jacobian about the posterior of j-1).
-            double c = Math.cos(xf[2]);
-            double sn = Math.sin(xf[2]);
-            double gx = c * sampleDx[i1] - sn * sampleDy[i1];
-            double gy = sn * sampleDx[i1] + c * sampleDy[i1];
-            double[] f = {1, 0, -gy, 0, 1, gx, 0, 0, 1};
-            double[] g = mul3(mul3(pf, transpose3(f)), inverse3(pp));
-            double[] dx = {xs[0] - xp[0], xs[1] - xp[1], MathUtil.angleModulus(xs[2] - xp[2])};
-            double[] corr = mulVec3(g, dx);
-            double[] dp = new double[9];
-            for (int k = 0; k < 9; k++) {
-                dp[k] = ps[k] - pp[k];
-            }
-            double[] pcorr = mul3(mul3(g, dp), transpose3(g));
-            for (int k = 0; k < 3; k++) {
-                xs[k] = xf[k] + corr[k];
-            }
-            xs[2] = MathUtil.angleModulus(xs[2]);
-            for (int k = 0; k < 9; k++) {
-                ps[k] = pf[k] + pcorr[k];
-            }
-            j--;
-        }
-        double[] out = new double[12];
-        System.arraycopy(xs, 0, out, 0, 3);
-        System.arraycopy(ps, 0, out, 3, 9);
-        return out;
-    }
-
-    /** Like {@link #innovation}, against the smoothed state at the tag's capture time. */
-    public double[] innovationSmoothed(TagSighting t) {
-        Measured m = measure(t);
-        double[] sm = seeded ? smoothedAt(t.timestampSeconds()) : null;
-        if (m == null || sm == null) {
-            return null;
-        }
-        double[] state = s.clone();
-        double[] cov = p.clone();
-        System.arraycopy(sm, 0, s, 0, 3);
-        System.arraycopy(sm, 3, p, 0, 9);
-        double[] out = new double[3];
-        boolean ok = correctTag(m, 0, 0, false, out);
-        System.arraycopy(state, 0, s, 0, 3);
-        System.arraycopy(cov, 0, p, 0, 9);
-        return ok || out[2] > 0 ? out : null;
-    }
-
-    /**
-     * A tag's innovation against the current estimate, without applying it: for scoring held-out
-     * tags in replay. Call with the filter advanced to the tag's capture time.
-     *
-     * @param t the tag
-     * @return {bearing residual rad, range residual m, Mahalanobis² with the robot at rest}, or
-     *     null
-     */
-    public double[] innovation(TagSighting t) {
-        Measured m = measure(t);
-        if (m == null || !seeded) {
-            return null;
-        }
-        double[] state = s.clone();
-        double[] cov = p.clone();
-        double[] out = new double[3];
-        boolean ok = correctTag(m, 0, 0, false, out);
-        System.arraycopy(state, 0, s, 0, 3);
-        System.arraycopy(cov, 0, p, 0, 9);
-        return ok || out[2] > 0 ? out : null;
     }
 
     private boolean correctTag(Measured m, double speed, double omega, boolean record) {
@@ -1025,7 +642,7 @@ public class TagEkf {
         }
         if (d2 > noise.gateChi2()) {
             if (record) {
-                reject(m.camera(), "Innovation");
+                reject("Innovation");
             }
             return false;
         }
@@ -1053,9 +670,6 @@ public class TagEkf {
         }
         if (record) {
             acceptedCount++;
-            CameraStats st = statsFor(m.camera());
-            st.accepted++;
-            st.add(Math.toDegrees(nb), nr);
         }
         return true;
     }
@@ -1092,28 +706,13 @@ public class TagEkf {
         p[8] += varTheta;
     }
 
-    /**
-     * Counts a tag the caller chose not to apply.
-     *
-     * @param camera the tag's camera
-     * @param reason why, for {@code RejectionCounts}
-     */
-    public void skip(String camera, String reason) {
-        reject(camera, reason);
-    }
-
-    private void reject(String camera, String reason) {
+    private void reject(String reason) {
         rejectedCount++;
-        statsFor(camera).rejected++;
         countRejection(reason);
     }
 
     private void countRejection(String reason) {
         rejectionCounts.merge(reason, 1L, Long::sum);
-    }
-
-    private CameraStats statsFor(String camera) {
-        return cameraStats.computeIfAbsent(camera, n -> new CameraStats());
     }
 
     private double clampTime(double t) {
@@ -1148,11 +747,6 @@ public class TagEkf {
         storePre(i);
     }
 
-    private void storePost(int i) {
-        System.arraycopy(s, 0, postState, i * 3, 3);
-        System.arraycopy(p, 0, postCov, i * 9, 9);
-    }
-
     private void storePre(int i) {
         System.arraycopy(s, 0, preState, i * 3, 3);
         System.arraycopy(p, 0, preCov, i * 9, 9);
@@ -1165,13 +759,6 @@ public class TagEkf {
         double first = size > 0 ? sampleTime[oldest] : Double.POSITIVE_INFINITY;
         while (!corrections.isEmpty() && corrections.get(0).time < first) {
             corrections.remove(0);
-        }
-    }
-
-    /** Clears this loop's residuals; call after logging. */
-    public void clearLoopStats() {
-        for (CameraStats st : cameraStats.values()) {
-            st.loopCount = 0;
         }
     }
 
@@ -1222,10 +809,6 @@ public class TagEkf {
 
     public Map<String, Long> getRejectionCounts() {
         return rejectionCounts;
-    }
-
-    public Map<String, CameraStats> getCameraStats() {
-        return cameraStats;
     }
 
     // -- 3x3 helpers, row-major --

@@ -4,10 +4,9 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 /**
- * One camera frame as the coprocessor sends it: what the robot needs from each frame and nothing
- * more. Shared word for word with Spectrum's PhotonVision fork (copy this file there), which
- * publishes one frame per NetworkTables raw value on {@link #topic}; the desktop sim (SpectrumSim)
- * makes the same bytes.
+ * One camera frame as the coprocessor sends it. Shared word for word with Spectrum's PhotonVision
+ * fork (copy this file there), which publishes one frame per NetworkTables raw value on {@link
+ * #topic}; SpectrumSim makes the same bytes.
  *
  * <p>Wire format, version 1, little-endian:
  *
@@ -39,12 +38,11 @@ import java.nio.ByteOrder;
  * target yaw is +right, so negate it.</b> Bearings are undistorted (through the calibration). A
  * frame with no tags is still sent (count 0): it says the camera is alive and saw nothing.
  *
- * <p>Publishing (the coprocessor): one raw value per frame, type string {@link #TYPE}, on {@link
- * #topic}, with publisher options {@code PubSubOption.SEND_ALL} and {@code
- * PubSubOption.periodic(0.005)} (or {@code NetworkTableInstance.flush()} after each frame). Without
- * them NetworkTables merges frames sent faster than its 100 ms default flush, and the robot sees
- * one frame in six at 60 fps. {@code captureNanos} is the exposure time on the robot's clock: the
- * coprocessor's own time plus NetworkTables' server time offset ({@code
+ * <p>Publishing (the coprocessor): type string {@link #TYPE}, with publisher options {@code
+ * PubSubOption.SEND_ALL} and {@code PubSubOption.periodic(0.005)} (or {@code
+ * NetworkTableInstance.flush()} after each frame). Without them NetworkTables merges frames sent
+ * faster than its 100 ms default flush, and the robot sees one frame in six at 60 fps. {@code
+ * captureNanos} is the coprocessor's time plus NetworkTables' server time offset ({@code
  * NetworkTableInstance.getServerTimeOffset}, microseconds; convert to nanoseconds).
  *
  * <p>Decoding fills this object's arrays (no allocation), up to {@link #MAX} observations.
@@ -57,13 +55,10 @@ public final class VisionFrame {
     public static final int TAG_BYTES = 50;
     public static final int OBJECT_BYTES = 22;
 
-    /** Most observations kept from one frame. */
     public static final int MAX = 32;
 
-    /** NetworkTables raw type string for frames. */
     public static final String TYPE = "spectrum.vision.frame.v1";
 
-    /** The topic a camera's frames are published on. */
     public static String topic(String camera) {
         return "/spectrum/vision/" + camera + "/frames";
     }
@@ -82,16 +77,13 @@ public final class VisionFrame {
     public final double[] width = new double[MAX];
     public final double[] height = new double[MAX];
 
-    /**
-     * Reads a frame at {@code offset}; returns the bytes it used, or -1 if it is not a version 1
-     * frame or is cut short (the caller skips it and counts it).
-     */
+    /** Returns the bytes used, or -1 if not a version 1 frame or cut short. */
     public int decode(byte[] bytes, int offset, int length) {
         if (offset < 0 || length < HEADER_BYTES || offset > bytes.length - length) {
             return -1;
         }
         ByteBuffer b = ByteBuffer.wrap(bytes, offset, length).order(ByteOrder.LITTLE_ENDIAN);
-        // Check the whole header before changing this frame: a rejected frame leaves it as it was.
+        // Check the whole header first: a rejected frame leaves this one untouched.
         int version = b.get(offset) & 0xff;
         int k = b.get(offset + 1) & 0xff;
         int n = b.getShort(offset + 2) & 0xffff;
@@ -129,15 +121,11 @@ public final class VisionFrame {
         return HEADER_BYTES + n * each;
     }
 
-    /** Bytes {@link #encode} writes for this frame. */
     public int encodedLength() {
         return HEADER_BYTES + count * (kind == KIND_TAGS ? TAG_BYTES : OBJECT_BYTES);
     }
 
-    /**
-     * Writes this frame into {@code out} at {@code offset}; returns the bytes written. At most
-     * {@link #MAX} observations ({@link #count} is clamped).
-     */
+    /** Returns the bytes written; {@link #count} is clamped to {@link #MAX}. */
     public int encode(byte[] out, int offset) {
         count = Math.max(0, Math.min(count, MAX));
         ByteBuffer b = ByteBuffer.wrap(out, offset, encodedLength()).order(ByteOrder.LITTLE_ENDIAN);
@@ -167,7 +155,7 @@ public final class VisionFrame {
         return encodedLength();
     }
 
-    /** Direction to observation {@code i}, camera frame, scaled to its range: x, y, z (m). */
+    /** Observation {@code i} in the camera frame, scaled to its range: x, y, z (m). */
     public void cameraToTarget(int i, double[] out) {
         double cy = Math.cos(yaw[i]), sy = Math.sin(yaw[i]);
         double cp = Math.cos(pitch[i]), sp = Math.sin(pitch[i]);

@@ -37,7 +37,7 @@ class FieldHeadingTest {
     @Test
     void restoresTheSavedHeading() {
         // Saved: heading = yaw + 1.0, at yaw 5.0. The robot coasted a little while the code was
-        // down: yaw is now 5.3, so the heading is 6.3.
+        // down. Yaw is now 5.3, so the heading is 6.3.
         SwerveInputs in = sampleAt(5.3);
         in.restoreYawOffset = 1.0;
         in.restoreYaw = 5.0;
@@ -49,7 +49,7 @@ class FieldHeadingTest {
 
     @Test
     void aGyroThatStartedAgainIsNotBelieved() {
-        // Saved at yaw 40 rad (many turns in a match); the gyro now reads 0.1: it lost power.
+        // Saved at yaw 40 rad (many turns in a match). The gyro now reads 0.1, so it lost power.
         SwerveInputs in = sampleAt(0.1);
         in.restoreYawOffset = 1.0;
         in.restoreYaw = 40.0;

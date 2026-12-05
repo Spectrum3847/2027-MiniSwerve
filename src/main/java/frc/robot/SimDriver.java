@@ -3,24 +3,16 @@ package frc.robot;
 import java.util.Random;
 
 /**
- * The person on the controller in a sim script, so scripted driving reaches the robot the way a
- * driver's does, not as perfect step changes:
+ * An imperfect human on the controller in a sim script: sticks lag toward the step's target (time
+ * constant {@link #REACH_SECONDS}), each step's push is scaled 95 to 100% and turned up to 3 deg
+ * off its axis, and each axis rests up to 3% off center with 0.4% jitter, so the deadband has to
+ * hold a still robot still.
  *
- * <ul>
- *   <li><b>Hands take time:</b> a stick moves toward where the step wants it, 95% of the way in
- *       about 0.15 s (time constant {@link #REACH_SECONDS}), and falls back to center the same way.
- *   <li><b>Pushes are imperfect:</b> each step's push is scaled 95 to 100% and turned up to 3 deg
- *       off the axis the step names, picked once per step.
- *   <li><b>Sticks are worn:</b> each axis rests a little off center (up to 3% of travel, fixed per
- *       run) and jitters (0.4% of travel), so the deadband has to hold a still robot still.
- * </ul>
- *
- * <p>The radio and Driver Station delay are in {@link SimScript} ({@link #LINK_SECONDS}): it plays
- * the driver's inputs that much behind the robot's clock. Noise is seeded: runs repeat. {@code
- * MINISWERVE_SIM_DRIVER=perfect} turns all of this off (exact sticks, no delay).
+ * <p>Link delay ({@link #LINK_SECONDS}) is applied in {@link SimScript}. Noise is seeded, so runs
+ * repeat. {@code MINISWERVE_SIM_DRIVER=perfect} turns all of this off.
  */
 final class SimDriver {
-    /** A hand's time constant (s): about 95% of the way in three of these, 0.15 s. */
+    /** A hand's time constant (s). */
     static final double REACH_SECONDS = 0.05;
 
     /** Controller to robot code: Driver Station laptop, radio, robot loop (s). */
@@ -51,11 +43,9 @@ final class SimDriver {
     }
 
     /**
-     * Where the sticks are this loop, given where the step wants them.
+     * Where the sticks are this loop. A new {@code stepIndex} picks a new imperfect push.
      *
-     * @param stepIndex the step being played (a new one picks a new imperfect push)
      * @param want left X, left Y, right X the step asks for (-1..1)
-     * @param dt seconds since the last loop
      * @return left X, left Y, right X as the controller reads them (reused array)
      */
     double[] sticks(int stepIndex, double[] want, double dt) {
@@ -68,7 +58,6 @@ final class SimDriver {
             scale = 0.95 + 0.05 * random.nextDouble();
             angleError = (random.nextDouble() * 2 - 1) * MAX_ANGLE_ERROR;
         }
-        // The left stick's push, scaled and turned a little off the named axis.
         double c = Math.cos(angleError), s = Math.sin(angleError);
         double lx = (want[0] * c - want[1] * s) * scale;
         double ly = (want[0] * s + want[1] * c) * scale;

@@ -1,9 +1,8 @@
 package frc.spectrumLib.swerve;
 
 /**
- * Hands samples from the swerve thread to the main loop without allocating or blocking either side.
- * A fixed ring of preallocated {@link SwerveSample}s guarded by one short lock; if the main loop
- * falls behind, the oldest samples are dropped and counted.
+ * Hands samples from the swerve thread to the main loop without allocating: a preallocated ring
+ * under one short lock. If the main loop falls behind, the oldest samples are dropped and counted.
  */
 public final class SampleQueue {
     private final SwerveSample[] ring;
@@ -18,7 +17,7 @@ public final class SampleQueue {
         }
     }
 
-    /** Swerve thread: copies {@code s} in. */
+    /** Swerve thread. */
     public synchronized void offer(SwerveSample s) {
         ring[head].copyFrom(s);
         head = (head + 1) % ring.length;
@@ -32,7 +31,7 @@ public final class SampleQueue {
     /**
      * Main thread: copies queued samples, oldest first, into {@code out} and empties the queue.
      *
-     * @return how many were copied (at most {@code out.length}; extra oldest ones are dropped)
+     * @return how many were copied (extra oldest ones are dropped)
      */
     public synchronized int drainTo(SwerveSample[] out) {
         int n = Math.min(size, out.length);
@@ -45,7 +44,6 @@ public final class SampleQueue {
         return n;
     }
 
-    /** Samples lost because the main loop fell behind, since boot. */
     public synchronized long dropped() {
         return dropped;
     }

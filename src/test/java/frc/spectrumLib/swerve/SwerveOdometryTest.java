@@ -9,7 +9,6 @@ class SwerveOdometryTest {
     private static final double[] MX = {H, H, -H, -H};
     private static final double[] MY = {H, -H, H, -H};
 
-    /** Drives a chassis velocity for {@code seconds} as 250 Hz samples. */
     /** A sample with every module reporting fresh readings. */
     private static SwerveSample fresh() {
         SwerveSample s = new SwerveSample(4);
