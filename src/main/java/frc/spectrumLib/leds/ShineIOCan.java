@@ -10,35 +10,28 @@ import org.wpilib.hardware.hal.can.CANReceiveMessage;
 import org.wpilib.system.RobotController;
 
 /**
- * A SpectrumShine board on CAN through WPILib's {@link CAN} (the board uses the team-use
- * manufacturer and miscellaneous device type, WPILib's defaults). Reads take the latest frame the
- * HAL already has. Writes hand a frame to the HAL's CAN writer, which normally takes microseconds;
- * to keep it that way on a bus where nothing answers, a silent board is sent far less (below).
+ * A SpectrumShine board on CAN through WPILib's {@link CAN}. Writes hand a frame to the HAL's CAN
+ * writer, which normally takes microseconds; a silent board is sent far less to keep it that way.
  *
- * <p>The board is classic CAN only: it must be on a bus with no CAN FD traffic (SpectrumShine
- * SPEC_V3). SystemCore's own buses are classic today.
+ * <p>The board is classic CAN only: the bus must carry no CAN FD traffic (SpectrumShine SPEC_V3).
  *
- * <p>Sending: a slot goes out when it changes, and every slot is repeated once a second, so a board
- * that lost power, or missed a frame, shows the right thing again within a second without the robot
- * having to notice. Repeats do not restart an animation: the board's animations run on time, and a
- * frame equal to what it has changes nothing. At most {@link #FRAMES_PER_LOOP} frames leave per
- * loop.
+ * <p>A slot goes out when it changes, and every slot repeats once a second, so a board that lost
+ * power or a frame recovers without the robot noticing. Repeats do not restart an animation. At
+ * most {@link #FRAMES_PER_LOOP} frames leave per loop.
  *
- * <p>While the board is silent the repeat slows to every {@link #SILENT_RESEND_NANOS five seconds}
- * (changes still go out as they happen): enough to bring up a board whose status frames are off or
- * lost, without filling the transmit queue of a bus with nobody on it.
+ * <p>While the board is silent the repeat slows to every {@link #SILENT_RESEND_NANOS five seconds}:
+ * enough to bring up a board whose status frames are lost, without filling the transmit queue of a
+ * bus with nobody on it.
  *
- * <p>When the board appears (first status frame, again after silence, or it announces a boot) it is
- * told how many LEDs are on each output and asked for its firmware version. The LED counts are set
- * in the board's RAM only: nothing is saved to its flash from here.
+ * <p>When the board appears (first status frame, after silence, or a boot) it is told its LED
+ * counts, in RAM only (nothing is saved to its flash), and asked for its firmware version.
  *
- * <p>Once a second the robot's clock goes to every board (device id 63), so animations on several
- * boards stay in step and the board's event times match the log.
+ * <p>Once a second the robot's clock goes to every board (id 63), so animations stay in step and
+ * event times match the log.
  *
  * <p>Index: {@link Bus} | constructors | {@link #updateInputs} | {@link #setSlot} | {@link #send}
  */
 public final class ShineIOCan implements ShineIO {
-    /** Frames per loop at most: a full picture change is spread over a few loops. */
     static final int FRAMES_PER_LOOP = 4;
 
     /** The board sends status every 100 ms by default; silent this long is disconnected. */
@@ -51,26 +44,22 @@ public final class ShineIOCan implements ShineIO {
     /** A version frame this long after our ping is not its answer: the board booted. */
     static final long PING_REPLY_NANOS = 1_000_000_000L;
 
-    /** The CAN bus as this class uses it, so tests can stand in for it. */
+    /** Seam for tests. */
     interface Bus {
         /**
          * The newest frame of an API from the board, once.
          *
-         * @param data filled with its 8 bytes
          * @return whether there was a new 8-byte frame
          */
         boolean read(int api, byte[] data);
 
         /**
-         * Queues one 8-byte frame.
-         *
          * @param toEveryBoard to device id 63 instead of the board
          * @return whether the bus took it
          */
         boolean write(boolean toEveryBoard, int api, byte[] data);
     }
 
-    /** The bus through WPILib. */
     private static final class WpilibBus implements Bus {
         private final CAN board;
         private final CAN everyBoard;
@@ -106,15 +95,14 @@ public final class ShineIOCan implements ShineIO {
     private final byte[] rx = new byte[8];
     private final byte[] tx = new byte[8];
 
-    // What each slot should show, and whether the board has been told.
+    // Wanted per slot, and whether the board has been told.
     private final LedPattern[] pattern = new LedPattern[ShineProtocol.SLOTS];
     private final int[] start = new int[ShineProtocol.SLOTS];
     private final int[] length = new int[ShineProtocol.SLOTS];
     private final int[] brightness = new int[ShineProtocol.SLOTS];
     private final boolean[] due = new boolean[ShineProtocol.SLOTS];
 
-    // Elapsed wall time (System.nanoTime on the robot), not the robot clock: these are bus
-    // timeouts.
+    // Wall time (System.nanoTime), not the robot clock: these are bus timeouts.
     private long lastStatusNanos;
     private boolean statusSeen;
     private boolean connected;
@@ -127,10 +115,9 @@ public final class ShineIOCan implements ShineIO {
     private static final int SETUP_PING = 2;
     private static final int SETUP_DONE = 3;
 
-    /** The next setup frame to send after the board appears. */
     private int setupStep = SETUP_COUNT_A;
 
-    /** A version frame we asked for is on its way, so the next one is not a boot. */
+    /** So the next version frame is not taken for a boot. */
     private boolean pingOutstanding;
 
     private long pingNanos;
@@ -152,26 +139,23 @@ public final class ShineIOCan implements ShineIO {
     private long sendErrors;
 
     /**
-     * Opens the board (boot only).
+     * Boot only.
      *
-     * @param port the CAN bus the board is on (classic CAN, no CAN FD traffic)
-     * @param id its CAN id, 0..62 (a new board is 0)
-     * @param ledsOnA LEDs on output A
-     * @param ledsOnB LEDs on output B (they follow A's in the index space)
+     * @param id the board's CAN id, 0..62 (a new board is 0)
+     * @param ledsOnB follow A's in the index space
      */
     public ShineIOCan(CANPort port, int id, int ledsOnA, int ledsOnB) {
         this(
                 new WpilibBus(port, checkedId(id)),
                 System::nanoTime,
-                // The clock the log is on. Through the unit, since WPILib 2027's raw long is not
-                // microseconds.
+                // Through the unit: WPILib 2027's raw long is not microseconds.
                 () -> (long) RobotController.getMeasureTime().in(Microseconds),
                 ledsOnA,
                 ledsOnB);
     }
 
     /**
-     * @param nanos elapsed wall time (ns)
+     * @param nanos wall time (ns)
      * @param robotMicros the robot's log clock (us)
      */
     ShineIOCan(Bus bus, LongSupplier nanos, LongSupplier robotMicros, int ledsOnA, int ledsOnB) {
@@ -181,8 +165,7 @@ public final class ShineIOCan implements ShineIO {
         countA = Math.max(0, Math.min(ShineProtocol.MAX_LEDS, ledsOnA));
         countB = Math.max(0, Math.min(ShineProtocol.MAX_LEDS - countA, ledsOnB));
         Arrays.fill(pattern, LedPattern.OFF);
-        // Tell a board that is already running what every slot is, unused ones included: it may
-        // still hold slots from before a code restart.
+        // A running board may hold slots from before a code restart: send unused ones too.
         Arrays.fill(due, true);
     }
 
@@ -213,15 +196,13 @@ public final class ShineIOCan implements ShineIO {
             estimatedMilliamps = ShineProtocol.u16(rx, 6);
         }
         if (bus.read(ShineProtocol.API_VERSION, rx)) {
-            // Only when a version frame arrives (boot or our ping), so the strings are not per
-            // loop.
+            // Only on a version frame, so no strings per loop.
             firmware = (rx[0] & 0xFF) + "." + (rx[1] & 0xFF);
             uid = String.format("%08X", ShineProtocol.u32(rx, 4));
             if (pingOutstanding && now - pingNanos < PING_REPLY_NANOS) {
                 pingOutstanding = false;
             } else {
-                // Unasked: the board just booted. Its slots may be empty and its LED counts are
-                // back to what its flash holds.
+                // Unasked: it booted, so slots are empty and LED counts are back to flash.
                 boots++;
                 startSetup();
             }
@@ -251,7 +232,6 @@ public final class ShineIOCan implements ShineIO {
         inputs.sendErrors = sendErrors;
     }
 
-    /** The board is new to us: LED counts, version, and every slot again. */
     private void startSetup() {
         setupStep = SETUP_COUNT_A;
         pingOutstanding = false;
@@ -328,8 +308,7 @@ public final class ShineIOCan implements ShineIO {
                 if (budget < 2) {
                     break; // colors and animation leave in the same loop
                 }
-                // Colors first: an animation frame alone would show the animation's default
-                // colors for a frame on a board that has none yet.
+                // Colors first: an animation frame alone shows default colors for a frame.
                 ShineProtocol.packColors(tx, pattern[slot]);
                 write(false, ShineProtocol.API_SLOT_COLOR + slot);
                 budget--;
@@ -342,7 +321,7 @@ public final class ShineIOCan implements ShineIO {
         }
     }
 
-    /** Sends {@link #tx}. A refused frame is counted, not retried: the next repeat covers it. */
+    /** A refused frame is counted, not retried: the next repeat covers it. */
     private void write(boolean toEveryBoard, int api) {
         if (bus.write(toEveryBoard, api, tx)) {
             framesSent++;

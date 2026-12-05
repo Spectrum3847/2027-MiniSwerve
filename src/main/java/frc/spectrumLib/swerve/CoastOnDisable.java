@@ -1,15 +1,13 @@
 package frc.spectrumLib.swerve;
 
 /**
- * Whether the drive and steer motors should brake or coast. Brake while enabled and while the robot
- * is still moving after a disable (so it does not roll at the end of a match); coast once it has
- * been disabled and still for a while, so the pit crew can push it. Team 6328's approach.
+ * Brake or coast for the drive and steer motors: brake while enabled and while still moving after a
+ * disable, coast once disabled and still for a while so the pit crew can push it.
  *
- * <p>Once coasting it stays coasting until the next enable: pushing or shaking a disabled robot
- * must not brake it again (that fights the person moving it, and every switch is a config apply on
- * every drive and steer motor).
+ * <p>Once coasting it stays coasting until the next enable: re-braking fights the person pushing,
+ * and every switch is a config apply on every motor.
  *
- * <p>Pure decision from logged values (enabled state, wheel speeds), so replay agrees.
+ * <p>Pure decision from logged values, so replay agrees.
  */
 public final class CoastOnDisable {
     private final double stillSpeed;
@@ -27,9 +25,6 @@ public final class CoastOnDisable {
     }
 
     /**
-     * Brake or coast for this loop.
-     *
-     * @param enabled the robot is enabled
      * @param maxWheelSpeed fastest wheel right now (m/s)
      * @param dt loop period (s)
      * @return true for brake, false for coast

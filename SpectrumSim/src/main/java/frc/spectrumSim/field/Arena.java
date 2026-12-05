@@ -3,24 +3,22 @@ package frc.spectrumSim.field;
 import java.util.List;
 
 /**
- * The field the sim robot drives on: its walls and field elements as fixed convex outlines, and the
- * robot's bumpers hitting them. Each physics step, after the robot moves, {@link #resolve} pushes
- * the bumpers back out of anything they overlap and takes the impulse out of the robot's motion: a
- * bounce off the bumpers' padding ({@link #RESTITUTION}) and sliding friction along the wall
- * ({@link #FRICTION}). The tires then fight that like on a real field: a robot driven into a wall
- * stops, spins its wheels, and slides along it.
+ * The field the sim robot drives on: walls and field elements as fixed convex outlines, and the
+ * bumpers hitting them. Each physics step, after the robot moves, {@link #resolve} pushes the
+ * bumpers out of anything they overlap and takes the impulse out of the robot's motion: a bounce
+ * ({@link #RESTITUTION}) and sliding friction along the wall ({@link #FRICTION}).
  *
- * <p>Field frame: the field's origin and axes (as AdvantageScope's field view). The sim's true pose
- * starts at (0, 0, 0), so the arena places that origin at {@link #startX}, {@link #startY}, {@link
- * #startHeading} on the field.
+ * <p>Field frame: origin and axes as AdvantageScope's field view. The sim's true pose starts at (0,
+ * 0, 0), so the arena places that origin at {@link #startX}, {@link #startY}, {@link #startHeading}
+ * on the field.
  *
- * <p>Deterministic and allocation-free per step; one thread steps it.
+ * <p>Deterministic and allocation-free per step. One thread steps it.
  */
 public final class Arena {
-    /** FRC field length (m): the 2026 field, used until a season's arena replaces it. */
+    /** FRC field length (m): the 2026 field. */
     public static final double FIELD_LENGTH = 16.541;
 
-    /** FRC field width (m). */
+    /** FRC field width (m): the 2026 field. */
     public static final double FIELD_WIDTH = 8.069;
 
     /** Share of the closing speed bumpers give back in a hit: padded, so little bounce. */
@@ -50,12 +48,10 @@ public final class Arena {
         this.startHeading = startHeading;
     }
 
-    /** An empty FRC field: the four walls only. */
     public static Arena emptyField(double startX, double startY, double startHeading) {
         return new Arena(walls(FIELD_LENGTH, FIELD_WIDTH), startX, startY, startHeading);
     }
 
-    /** A season's field from its file: walls, solid elements and the floor's bumps. */
     public static Arena field(FieldMap map, double startX, double startY, double startHeading) {
         var obstacles = new java.util.ArrayList<>(walls(map.length(), map.width()));
         obstacles.addAll(map.elements());
@@ -64,7 +60,7 @@ public final class Arena {
         return arena;
     }
 
-    /** The four walls around a field {@code length} by {@code width} (m), 1 m thick outside it. */
+    /** Four walls, 1 m thick, outside a field {@code length} by {@code width} (m). */
     private static List<ConvexPolygon> walls(double length, double width) {
         double t = 1.0;
         return List.of(
@@ -77,22 +73,19 @@ public final class Arena {
 
     private Terrain terrain = Terrain.FLAT;
 
-    /** Sets the floor's bumps and ramps (default flat). */
     public void setTerrain(Terrain terrain) {
         this.terrain = terrain;
     }
 
-    /** The floor's bumps and ramps. */
     public Terrain terrain() {
         return terrain;
     }
 
-    /** Adds another robot (partner or opponent). Before the sim starts. */
+    /** Adds another robot. Before the sim starts. */
     public void add(SimRobot robot) {
         robots.add(robot);
     }
 
-    /** The other robots on the field. */
     public List<SimRobot> robots() {
         return robots;
     }
@@ -109,8 +102,8 @@ public final class Arena {
         for (SimRobot r : robots) {
             r.step(ours, time, dt);
         }
-        // Each contact is solved on its own, so a robot pinned between another and a wall would be
-        // pushed out of one into the other: a few passes settle the stack.
+        // Contacts are solved one at a time; a few passes settle a robot pinned between another
+        // and a wall.
         int n = 0;
         for (int pass = 0; pass < PASSES; pass++) {
             for (SimRobot r : robots) {
@@ -129,7 +122,7 @@ public final class Arena {
         return n;
     }
 
-    /** Pushes a robot out of every wall and field element it overlaps; returns the contacts. */
+    /** Pushes a robot out of every wall and field element it overlaps and returns the contacts. */
     public int resolve(Body b) {
         return walls(b);
     }
@@ -148,7 +141,6 @@ public final class Arena {
         return n;
     }
 
-    /** Two robots' bumpers; returns 1 if they touched. */
     private int bodies(Body a, Body b) {
         a.outline.setBox(a.x, a.y, a.length, a.width, a.heading);
         b.outline.setBox(b.x, b.y, b.length, b.width, b.heading);
@@ -159,10 +151,10 @@ public final class Arena {
         return 1;
     }
 
-    /** Passes over all contacts per step, so stacked contacts (robot, robot, wall) settle. */
+    /** Passes over all contacts per step. */
     private static final int PASSES = 3;
 
-    /** Solver passes over a contact's points per step: enough for two points to settle. */
+    /** Solver passes over a contact's points. */
     private static final int ITERATIONS = 12;
 
     private final double[] accN = new double[2];
@@ -171,9 +163,8 @@ public final class Arena {
 
     /**
      * One contact between {@code a} (null: a fixed wall) and {@code b}, normal from a into b:
-     * positional correction shared by inverse mass, then normal and friction impulses at each touch
-     * point, solved together (sequential impulses; each point's normal impulse never pulls, and its
-     * friction is capped by its own normal impulse).
+     * positional correction shared by inverse mass, then sequential normal and friction impulses at
+     * each touch point (normal never pulls; friction is capped by its own normal impulse).
      */
     private void push(Body a, Body b, Contact c) {
         double nx = c.normalX, ny = c.normalY;
@@ -207,7 +198,6 @@ public final class Arena {
                 accN[k] = next;
                 apply(b, dj * nx, dj * ny, rbx, rby);
                 apply(a, -dj * nx, -dj * ny, rax, ray);
-                // Bumper friction along the contact, capped by this point's normal impulse.
                 double vx = relX(a, b, ray, rby), vy = relY(a, b, rax, rbx);
                 double vt = vx * tx + vy * ty;
                 double rbt = rbx * ty - rby * tx, rat = rax * ty - ray * tx;
@@ -222,20 +212,19 @@ public final class Arena {
         }
     }
 
-    /** Closing speed of b against a at touch point k, along the normal (negative: closing). */
+    /** Speed of b against a at touch point k along the normal (negative: closing). */
     private static double normalSpeed(Body a, Body b, Contact c, int k, double nx, double ny) {
         double rbx = c.pointX[k] - b.x, rby = c.pointY[k] - b.y;
         double rax = a == null ? 0 : c.pointX[k] - a.x, ray = a == null ? 0 : c.pointY[k] - a.y;
         return relX(a, b, ray, rby) * nx + relY(a, b, rax, rbx) * ny;
     }
 
-    /** x velocity of b's bumper point against a's (a null: a fixed wall). */
+    /** x velocity of b's contact point against a's (a null: a fixed wall). */
     private static double relX(Body a, Body b, double ray, double rby) {
         double v = b.vx - b.omega * rby;
         return a == null ? v : v - (a.vx - a.omega * ray);
     }
 
-    /** y velocity of b's bumper point against a's. */
     private static double relY(Body a, Body b, double rax, double rbx) {
         double v = b.vy + b.omega * rbx;
         return a == null ? v : v - (a.vy + a.omega * rax);
@@ -250,7 +239,6 @@ public final class Arena {
         b.omega += (rx * jy - ry * jx) / b.inertia;
     }
 
-    /** A robot as the arena sees it: a box of bumpers with mass, in the field frame. */
     public static final class Body {
         public double x, y, heading; // m, m, rad
         public double vx, vy, omega; // field frame: m/s, m/s, rad/s

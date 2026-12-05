@@ -18,19 +18,17 @@ import org.wpilib.system.RobotController;
  * A camera on the sim robot, sending {@link VisionFrame}s as Spectrum's PhotonVision fork does, on
  * the same NetworkTables topic, so the robot's real vision IO reads them.
  *
- * <p>Each frame: the field's AprilTags seen from the robot's true pose through a pinhole camera
- * ({@link Model}); a tag counts if it faces the camera (under 75 deg off its face), is within 8 m,
- * and all four corners land on the image. Corners get pixel noise; the bearing comes from the noisy
- * corners' center, as the coprocessor computes it, and range gets noise growing with distance
- * (0.005 + 0.005 r^2 m, as measured on the Jetson). Frames are exposed at the camera's frame rate
- * and arrive after its latency, in order (a frame waits behind a slower one before it), all on the
- * sim clock, with a seeded noise source: runs repeat.
+ * <p>Each frame holds the field's AprilTags seen from the true pose through a pinhole camera
+ * ({@link Model}). A tag counts if it faces the camera (under 75 deg off its face), is within 8 m,
+ * and all four corners land on the image. Corners get pixel noise and the bearing comes from their
+ * mean. Range noise grows with distance (0.005 + 0.005 r^2 m, as measured on the Jetson). Frames
+ * arrive after the camera's latency, in order. Runs on the sim clock with seeded noise, so runs
+ * repeat.
  *
- * <p>No lens distortion, motion blur or occlusion yet. The bearing uses the corners' mean, which
- * sits a little off the true center at oblique angles, as the fork's will if it does the same.
+ * <p>No lens distortion, motion blur or occlusion.
  */
 public final class CameraSim {
-    /** AprilTag side (m): 6.5 in, the FRC tag's black square. */
+    /** AprilTag side (m): 6.5 in. */
     private static final double TAG_SIZE = 0.1651;
 
     /**
@@ -57,12 +55,9 @@ public final class CameraSim {
             double cx,
             double cy,
             double fps,
-            double latencySeconds, // the MEDIAN capture-to-robot; the spread is FM's, scaled
+            double latencySeconds, // median capture-to-robot
             double pixelNoise) {
-        /**
-         * Arducam/Thriftiest Cam at 1280x800, about 70 deg across, 60 fps; latency as measured on
-         * FM's Orin (median 15.7 ms, spread from the logs).
-         */
+        /** Arducam/Thriftiest Cam at 1280x800, about 70 deg across, 60 fps, FM's Orin latency. */
         public static Model thriftiestCam() {
             return new Model(1280, 800, 915, 915, 640, 400, 60, 0.0157, 0.3);
         }
@@ -85,10 +80,7 @@ public final class CameraSim {
 
     private record Pending(long dueNanos, byte[] bytes) {}
 
-    /**
-     * @param truePose the robot's true pose on the field in 3D (sim truth: tilted and raised on
-     *     bumps, so the camera tilts with it), read on the sim clock's thread
-     */
+    /** {@code truePose} is read on the sim clock's thread, so the camera tilts on bumps. */
     public CameraSim(
             String name,
             Transform3d robotToCamera,
@@ -118,10 +110,7 @@ public final class CameraSim {
         return name;
     }
 
-    /**
-     * Capture to robot latency on a real coprocessor (s, share of frames, 2 ms bins): FM's Orin
-     * over 13 TXMAN1 matches, 33,396 frames, median 15.7 ms. The model's latency scales it.
-     */
+    /** Latency on FM's Orin (s, share of frames, 2 ms bins), scaled by the model's latency. */
     private static final double[] LATENCY_BIN = {0.012, 0.014, 0.016, 0.018, 0.020, 0.022};
 
     private static final double[] LATENCY_SHARE = {0.022, 0.562, 0.229, 0.047, 0.049, 0.011};
@@ -141,11 +130,11 @@ public final class CameraSim {
                 break;
             }
         }
-        double measured = bin + random.nextDouble() * 0.002; // within the 2 ms bin
+        double measured = bin + random.nextDouble() * 0.002;
         return measured * model.latencySeconds() / 0.0157;
     }
 
-    /** One sim-clock tick: expose a frame when one is due, send frames whose latency is up. */
+    /** One sim-clock tick: captures a frame when due, publishes those whose latency is up. */
     public void step(double dt) {
         long now = RobotController.getMonotonicTime();
         untilCapture -= dt;
@@ -161,7 +150,6 @@ public final class CameraSim {
         }
     }
 
-    /** What the camera sees now. */
     private void capture(long nowNanos) {
         Pose3d camera = truePose.get().transformBy(robotToCamera);
         frame.sequence = sequence++;
@@ -179,7 +167,7 @@ public final class CameraSim {
         if (range > MAX_RANGE || range < 0.1) {
             return;
         }
-        // The tag's face points along its +x.
+        // The tag's face points along +x.
         Translation3d face = new Translation3d(1, 0, 0).rotateBy(tag.getRotation());
         double cosFace =
                 (face.getX() * tagToCamera.getX()
@@ -189,8 +177,6 @@ public final class CameraSim {
         if (cosFace < Math.cos(MAX_FACE_ANGLE)) {
             return;
         }
-        // Corners in the tag's frame, OpenCV order as seen from the front: bottom-left,
-        // bottom-right, top-right, top-left.
         for (int k = 0; k < 4; k++) {
             Translation3d corner =
                     new Translation3d(0, CORNER_Y[k], CORNER_Z[k])
@@ -220,8 +206,7 @@ public final class CameraSim {
         frame.yaw[i] = Math.atan(dy);
         frame.pitch[i] = Math.atan2(dz, Math.hypot(1, dy));
         frame.range[i] = range + random.nextGaussian() * (0.005 + 0.005 * range * range);
-        // Stand-in decision margin: the tag's side in pixels (bigger reads cleaner). Not on a real
-        // detector's scale: do not tune margin thresholds on sim.
+        // Stand-in margin (tag side in pixels), not a real detector's scale: do not tune on it.
         frame.margin[i] = Math.hypot(u[1] - u[0], v[1] - v[0]);
         for (int k = 0; k < 4; k++) {
             frame.corners[i * 8 + 2 * k] = u[k];

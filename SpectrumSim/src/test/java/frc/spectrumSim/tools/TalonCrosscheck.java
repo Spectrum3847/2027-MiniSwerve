@@ -13,7 +13,7 @@ import org.wpilib.hardware.hal.HAL;
 import org.wpilib.simulation.DriverStationSim;
 
 /**
- * Checks our TalonFX model against Phoenix's simulator: the same drivetrain, physics and commands
+ * Checks our TalonFX model against Phoenix's simulator. The same drivetrain, physics and commands
  * run once on each (Phoenix in real time, ours self-stepped), and the tool prints how far module
  * 0's angle and wheel speed differ, plus each one's step response. Run after changing {@code
  * TalonFXModel} or the physics:
@@ -41,7 +41,7 @@ public final class TalonCrosscheck {
             for (boolean expo : new boolean[] {false, true}) {
                 String name =
                         (voltage ? "PositionVoltage" : "PositionTorqueFOC") + (expo ? " Expo" : "");
-                // Phoenix devices need unique CAN IDs (0-62); the model makes none.
+                // Phoenix devices need unique CAN IDs (0-62). The model makes none.
                 double[][] phoenix = run(config(voltage, expo, id += 10), false);
                 double[][] model = run(config(voltage, expo, id), true);
                 report(name, phoenix, model);
@@ -83,7 +83,7 @@ public final class TalonCrosscheck {
                 20);
     }
 
-    /** Runs the command phases; returns per sample {time, angle0, velocity0}. */
+    /** Runs the command phases and returns per sample {time, angle0, velocity0}. */
     static double[][] run(PhoenixSwerveConfig cfg, boolean model) {
         double h = 0.1778;
         var physics =

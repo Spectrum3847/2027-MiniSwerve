@@ -6,21 +6,18 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Finds firmware problems in a group of devices of one type (all the TalonFX, all the CANcoders): a
- * device on a different version from the rest (a missed update, a swapped-in spare) and a device
- * whose version could not be read. The most common version in the group is taken as the expected
- * one.
+ * Finds firmware problems in a group of devices of one type: a version that differs from the most
+ * common one in the group, or one that could not be read.
  *
- * <p>Pure: no devices, so it can run on logged inputs (and in replay) and be tested.
+ * <p>Pure, so it runs on logged inputs and in replay.
  */
 public final class FirmwareCheck {
     private FirmwareCheck() {}
 
     /**
-     * Problems in one group, one line each, empty when every device reads the same version.
+     * One line per problem; empty when every device reads the same version.
      *
-     * @param names each device's name, for the message (e.g. "FL steer")
-     * @param versions each device's version; "" or starting with "unknown" means unread
+     * @param versions "" or starting with "unknown" means unread
      */
     public static List<String> problems(String[] names, String[] versions) {
         List<String> out = new ArrayList<>();

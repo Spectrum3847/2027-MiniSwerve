@@ -3,7 +3,7 @@ package frc.robot;
 import org.wpilib.framework.RobotBase;
 
 /**
- * How this process is running, and the timing every part of the robot agrees on.
+ * How this process is running, and the timing every part of the robot shares.
  *
  * <p>Index: {@link Mode} · {@link #CURRENT} · loop rates · {@link #TUNING_MODE}
  */
@@ -11,9 +11,7 @@ public final class RunMode {
     private RunMode() {}
 
     public enum Mode {
-        /** On the robot. */
         REAL,
-        /** Desktop physics simulation. */
         SIM,
         /** Desktop AdvantageKit replay of a log. Nothing touches hardware. */
         REPLAY
@@ -31,16 +29,12 @@ public final class RunMode {
     public static final double MAIN_LOOP_PERIOD_SECONDS = 0.01;
 
     /**
-     * Real-time priority of the main thread on the robot, 0 for none. 1 is the lowest real-time
-     * level, which sits below Phoenix's CAN threads (2-3). FM measured it fixes late loops on
-     * SystemCore; going above Phoenix starved CAN on the 2026 roboRIO.
+     * Main thread real-time priority on the robot, 0 for none. 1 sits below Phoenix's CAN threads
+     * (2-3) and fixes late loops on SystemCore; above them CAN starved on the 2026 roboRIO.
      */
     public static final int MAIN_THREAD_RT_PRIORITY = 1;
 
-    /**
-     * Dashboards may change Robot Settings (applied while disabled, off the field). Turn on for a
-     * tuning session only; CI fails a merge to main that leaves it on.
-     */
+    /** Dashboards may change Robot Settings while disabled. CI fails a merge to main with it on. */
     public static final boolean TUNING_MODE = false;
 
     /** Whether hardware, real or simulated, exists: false in replay. */

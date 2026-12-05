@@ -10,35 +10,26 @@ import org.wpilib.driverstation.Alliance;
 import org.wpilib.driverstation.MatchState;
 
 /**
- * Which way "away from the driver" is, and keeping odometry's heading right about it without the
- * driver's help where we can:
+ * Which way "away from the driver" is, and keeping odometry's heading right about it:
  *
  * <ul>
- *   <li><b>Alliance:</b> the last alliance the Driver Station gave is kept, so a moment without one
- *       (a reconnect) cannot turn a red driver's sticks around.
- *   <li><b>At the start:</b> until the robot is first enabled (or the heading is set some other
- *       way) the robot is taken to face away from its own driver: heading 0 on blue, pi on red.
- *       Before this a red robot booted at 0 and drove backwards until Back was pressed.
- *   <li><b>After a code restart:</b> the heading saved by {@link HeadingMemory} is put back, if the
- *       gyro has not turned more than the robot could coast while the code was down (a gyro that
- *       lost power starts again near zero). The saved values are logged inputs, so replay restores
- *       the same heading.
- *   <li><b>Back button:</b> {@link #seed} makes the way the robot faces now "away from the driver".
+ *   <li><b>Alliance:</b> the last alliance seen is kept, so a reconnect cannot flip a red driver's
+ *       sticks.
+ *   <li><b>At the start:</b> until first enable (or another heading set) the robot is assumed to
+ *       face away from its driver: 0 on blue, pi on red.
+ *   <li><b>After a code restart:</b> the heading saved by {@link HeadingMemory} is restored unless
+ *       the gyro turned more than the robot could coast meanwhile (a power-cycled gyro restarts
+ *       near zero). Saved values are logged inputs, so replay restores the same heading.
+ *   <li><b>Back button:</b> {@link #seed} makes the way the robot faces "away from the driver".
  * </ul>
  *
- * <p>Every jump it puts into odometry's heading is summed in {@link #resets}, so the pose estimator
- * can be fed a heading without them.
- *
- * <p>Main thread. Logged under {@code Swerve/FieldHeading/}.
+ * <p>Every jump put into odometry's heading is summed in {@link #resets}, so the pose estimator can
+ * be fed a heading without them. Main thread.
  */
 final class FieldHeading {
-    /**
-     * Most the gyro may have turned while the code was down for a saved heading to be believed
-     * (rad): two full turns. The robot is disabled then, so it only coasts or is pushed.
-     */
+    /** Most the gyro may turn while the code is down for a saved heading to be believed (rad). */
     private static final double MAX_TURN_WHILE_DOWN = 4 * Math.PI;
 
-    /** Loops to wait for a good gyro sample before giving up on the saved heading. */
     private static final int RESTORE_LOOPS = 1000;
 
     private final SwerveOdometry odometry;
@@ -55,21 +46,14 @@ final class FieldHeading {
     private double resets;
     private double lastGoodYaw = Double.NaN;
 
-    /**
-     * @param memory where the heading is kept across a code restart
-     * @param onJump run whenever the heading is moved (heading hold must let go)
-     */
+    /** {@code onJump} runs whenever the heading is moved (heading hold must let go). */
     FieldHeading(SwerveOdometry odometry, HeadingMemory memory, Runnable onJump) {
         this.odometry = odometry;
         this.memory = memory;
         this.onJump = onJump;
     }
 
-    /**
-     * CTRE's {@code setOperatorForwardDirection}, from the alliance: the field heading (rad) that
-     * is "away from the driver". 0 on blue, pi on red; blue until an alliance has been seen.
-     * Alliance is a Driver Station input, so replay sees the same value.
-     */
+    /** Field heading (rad) that is "away from the driver": 0 blue, pi red; blue until seen. */
     double operatorForward() {
         var now = MatchState.getAlliance();
         if (now.isPresent()) {
@@ -78,18 +62,11 @@ final class FieldHeading {
         return alliance == Alliance.RED ? Math.PI : 0.0;
     }
 
-    /** Sum of every jump put into odometry's heading (rad). */
     double resets() {
         return resets;
     }
 
-    /**
-     * Once per main loop, after odometry has taken this loop's samples.
-     *
-     * @param gyroOk the gyro is connected and configured (logged input)
-     * @param enabled the robot is enabled (Driver Station input)
-     * @param save this is a loop to save the heading on (a few times a second, hardware only)
-     */
+    /** Once per main loop, after odometry has taken this loop's samples. */
     void update(SwerveInputs inputs, boolean gyroOk, boolean enabled, boolean save) {
         if (inputs.count > 0) {
             SwerveSample last = inputs.samples[inputs.count - 1];
@@ -118,16 +95,15 @@ final class FieldHeading {
                 }
             }
         }
-        // Only a heading someone has stood behind is worth bringing back.
+        // Only a heading set by an enable, Back or a restore is worth bringing back.
         if (save && headingSet && restoreDone && gyroOk && Double.isFinite(lastGoodYaw)) {
             memory.save(odometry.yawOffset(), lastGoodYaw);
         }
-        // The saved heading from before a code restart: "restored", or why it was not used.
+        // "restored", or why the saved heading was not used.
         Logger.recordOutput("Swerve/FieldHeading/Restore", restore);
-        // The field heading that is "away from the driver" (rad): 0 blue, pi red.
+        // (rad)
         Logger.recordOutput("Swerve/FieldHeading/OperatorForward", assumedOrSeen());
-        // The heading has been set by an enable, the Back button or a restore (bool); false means
-        // it is still the starting guess (facing away from the driver).
+        // False while the heading is still the starting guess.
         Logger.recordOutput("Swerve/FieldHeading/Set", headingSet);
     }
 

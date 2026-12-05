@@ -5,45 +5,35 @@ import org.littletonrobotics.junction.inputs.LoggableInputs;
 
 /** Logged inputs from the power distribution board (CTRE PDP or REV PDH) through WPILib. */
 public final class PowerDistributionInputs implements LoggableInputs {
-    /**
-     * The readings look valid: read this loop and the battery at least 4 V. False when the board is
-     * missing, a read failed, or the battery is nearly dead (then the rest read 0 or are low).
-     */
+    /** Read this loop and the battery at least 4 V; otherwise the rest read 0 or low. */
     public boolean connected;
 
-    /** Battery voltage at the board (V). */
     public double voltage;
 
-    /** Sum of all channel currents (A). */
     public double totalCurrent;
 
-    /** Board temperature (C). */
     public double temperature;
 
-    /** Current per channel (A). Its length is the board's channel count (16 PDP, 24 PDH). */
+    /** (A) Length is the channel count (16 PDP, 24 PDH). */
     public double[] channelCurrents = new double[0];
 
-    /** Firmware read at boot, "major.minor.fix", or "" if it could not be read. */
+    /** "major.minor.fix" read at boot, or "" if unread. */
     public String firmware = "";
 
-    /** Why the last read failed, or "". */
     public String error = "";
 
     @Override
     public void toLog(LogTable table) {
-        // The board's readings look valid (read this loop, battery at least 4 V).
         table.put("Connected", connected);
-        // Battery voltage at the board (V).
+        // (V)
         table.put("Voltage", voltage);
-        // Sum of all channel currents (A).
+        // (A)
         table.put("TotalCurrent", totalCurrent);
-        // Board temperature (C).
+        // (C)
         table.put("Temperature", temperature);
-        // Current per channel (A), channel 0 first.
+        // (A), channel 0 first
         table.put("ChannelCurrents", channelCurrents);
-        // Firmware read at boot, "" if unread.
         table.put("Firmware", firmware);
-        // Why the last read failed, "" when it worked.
         table.put("Error", error);
     }
 

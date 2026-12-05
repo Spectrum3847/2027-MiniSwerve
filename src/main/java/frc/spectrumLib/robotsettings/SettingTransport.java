@@ -4,12 +4,9 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * How settings reach a dashboard for live tuning. {@link NetworkTablesTransport} is today's (on
- * AdvantageKit's LoggedNetwork inputs); WPILib's Tunables can replace it without touching any code
- * that declares or reads a setting.
- *
- * <p>Whatever the transport, what it reads is only a request: {@link RobotSettings} applies it on
- * the main thread, only while disabled, and logs the applied value as an input.
+ * How settings reach a dashboard for live tuning. What a transport reads is only a request: {@link
+ * RobotSettings} applies it on the main thread, only while disabled, and logs the applied value as
+ * an input.
  */
 public interface SettingTransport {
     /** A published value: what the dashboard last set, and a way to show a value there. */

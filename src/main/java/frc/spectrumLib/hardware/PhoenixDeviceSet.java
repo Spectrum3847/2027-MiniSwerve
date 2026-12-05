@@ -16,28 +16,23 @@ import java.util.function.Supplier;
 import org.wpilib.util.Alert.Level;
 
 /**
- * A mechanism's Phoenix devices, kept configured for the whole match: devices that reboot (a
- * connector wiggle, a brown-out) or miss a config apply are noticed and set up again in the
- * background, over and over until it works (AGENTS.md "Finish the match").
+ * A mechanism's Phoenix devices, kept configured for the whole match: a device that reboots or
+ * misses a config apply is set up again in the background until it works (AGENTS.md "Finish the
+ * match").
  *
  * <ul>
- *   <li>Boot: each device's config applies (blocking, retried); then the signal rates.
- *   <li>Every {@link #poll()} (main thread): a device whose {@code hasResetOccurred()} is set loses
- *       its "configured" flag and the signal rates are marked for redoing (rates are not saved on
- *       the device); then every device not configured, and the signal rates if needed, are queued
- *       on {@link PhoenixBackground} unless already queued.
- *   <li>A per-device generation counter makes sure a retry that finishes after a newer reboot does
- *       not mark the device configured again.
- *   <li>A config the device refuses for good (no Pro licence, a value it does not take, wrong
- *       firmware) is not retried: each retry rewrites the whole config, and the device looks like
- *       it keeps rebooting. It raises one alert instead, and a reboot (a reflash, a licence added)
- *       gives it fresh tries.
- *   <li>Other failures (a timeout, a device not answering) wait longer between rounds, 0.25 s
- *       doubling up to 4 s, so a device that stays down does not keep the background thread busy.
- *   <li>Devices that are answering go first and get the full retries; a device that is not
- *       answering is queued after them with one try. All of this shares one background thread, and
- *       a dead device's five timed-out tries (about half a second) used to stand in front of the
- *       devices a brown-out had just brought back.
+ *   <li>Boot: each config applies (blocking, retried), then the signal rates.
+ *   <li>Every {@link #poll()} (main thread): a device with {@code hasResetOccurred()} loses its
+ *       "configured" flag and the signal rates are redone (they are not saved on the device); every
+ *       unconfigured device and the rates are queued on {@link PhoenixBackground}.
+ *   <li>A per-device generation counter stops a retry that finishes after a newer reboot from
+ *       marking the device configured.
+ *   <li>A config refused for good (no Pro licence, a value it does not take, wrong firmware) is not
+ *       retried, because each retry rewrites the whole config and the device looks like it keeps
+ *       rebooting. One alert instead; a reboot (reflash, licence added) gives fresh tries.
+ *   <li>Other failures wait longer between rounds, 0.25 s doubling up to 4 s.
+ *   <li>Answering devices go first with full retries. A silent device is queued after them with one
+ *       try, so its timeouts do not delay devices a brown-out just brought back.
  * </ul>
  *
  * <p>Flags are atomics: written on the background thread, read on the main thread.
@@ -81,21 +76,18 @@ public final class PhoenixDeviceSet {
     private final AtomicLong resets = new AtomicLong();
     private volatile SimFaults faults;
 
-    /**
-     * @param prefix names the background calls, e.g. "Swerve"
-     */
+    /** {@code prefix} names the background calls, e.g. "Swerve". */
     public PhoenixDeviceSet(String prefix) {
         this.prefix = prefix;
     }
 
     /**
-     * Adds a device. Call before {@link #configureAtBoot}.
+     * Call before {@link #configureAtBoot}.
      *
      * @param config applies the device's whole config (blocking); used at boot and on every retry
      * @return the device's index, for {@link #configured(int)}
      */
     public int add(String name, ParentDevice device, Supplier<StatusCode> config) {
-        // In sim, a faulted device's config applies fail like a real unplugged one's.
         Supplier<StatusCode> guarded =
                 () ->
                         faults != null && faults.configFails(name)
@@ -105,22 +97,20 @@ public final class PhoenixDeviceSet {
         return devices.size() - 1;
     }
 
-    /** Sim only: devices answer as {@code faults} says (unplugged, unheard, rebooted). */
+    /** Sim only. */
     public void setSimFaults(SimFaults faults) {
         this.faults = faults;
     }
 
-    /** The name a device was added with (how {@link SimFaults} refers to it). */
     public String name(int index) {
         return devices.get(index).name();
     }
 
-    /** What sets every signal's update rate (blocking); redone after any device reboots. */
+    /** Sets every signal's update rate (blocking); redone after any device reboots. */
     public void setSignals(Supplier<StatusCode> signals) {
         this.signals = signals;
     }
 
-    /** Applies every config and the signal rates now (blocking, retried). Boot only. */
     public void configureAtBoot() {
         int n = devices.size();
         configured = new AtomicIntegerArray(n);
@@ -137,13 +127,13 @@ public final class PhoenixDeviceSet {
             }
         }
         signalsSet = tryHard(signals).isOK();
-        // A freshly constructed device reports a reset; clear it so boot is not counted as one.
+        // A new device reports a reset; clear it so boot is not counted as one.
         for (Device d : devices) {
             d.device().hasResetOccurred();
         }
     }
 
-    /** Up to five tries; the last answer (OK, or why it failed). Stops early on a refusal. */
+    /** Stops early on OK or a refusal. */
     private static StatusCode tryHard(Supplier<StatusCode> call) {
         StatusCode code = StatusCode.GeneralError;
         for (int t = 0; t < BOOT_TRIES; t++) {
@@ -156,7 +146,6 @@ public final class PhoenixDeviceSet {
                     return code;
                 }
             } catch (RuntimeException | LinkageError e) {
-                // Left unconfigured; poll() retries it in the background through the match.
                 System.err.println("Phoenix config threw at boot: " + e);
                 code = StatusCode.GeneralError;
             }
@@ -164,10 +153,7 @@ public final class PhoenixDeviceSet {
         return code;
     }
 
-    /**
-     * Notices reboots and queues another try for anything not set up. Main thread, a few times a
-     * second; non-blocking.
-     */
+    /** Main thread, a few times a second; non-blocking. */
     public void poll() {
         for (int i = 0; i < devices.size(); i++) {
             Device d = devices.get(i);
@@ -177,19 +163,16 @@ public final class PhoenixDeviceSet {
             }
             if (reset) {
                 configured.set(i, 0);
-                // Generation first, then the clears: a round finishing now either sees the new
-                // generation and writes nothing, or writes before the clears, or undoes its write
-                // when it checks again (configDone).
+                // Generation first, then the clears: a round finishing now either writes nothing
+                // or undoes its write (configDone).
                 generation.incrementAndGet(i);
-                // A reboot may be the fix (a reflash, a licence): fresh tries, no waiting.
                 clearRetryState(i);
                 signalsGeneration.incrementAndGet();
                 signalsSet = false;
                 resets.incrementAndGet();
             }
         }
-        // A device answering again without a reboot (a connector wiggle) tries now, not after
-        // the wait it built up while it was silent.
+        // A device answering again without a reboot tries now, not after its built-up wait.
         for (int i = 0; i < devices.size(); i++) {
             boolean up = connected(i);
             if (up && !wasConnected[i]) {
@@ -235,7 +218,6 @@ public final class PhoenixDeviceSet {
         }
     }
 
-    /** Background thread: records how a config round ended. */
     private void configDone(int index, int gen, boolean ok, StatusCode code) {
         if (generation.get(index) != gen) {
             return; // it rebooted meanwhile, and that reboot already reset its state
@@ -253,19 +235,18 @@ public final class PhoenixDeviceSet {
             nextTryNanos.set(index, System.nanoTime() + wait);
             waitNanos.set(index, wait);
         }
-        // A reboot between the check above and these writes already cleared this state: undo.
+        // A reboot between the check above and these writes already cleared this state, so undo.
         if (generation.get(index) != gen) {
             clearRetryState(index);
         }
     }
 
-    /** Fresh tries for a device: not refused, no waiting. */
     private void clearRetryState(int index) {
         refused.set(index, null);
         waitNanos.set(index, 0);
     }
 
-    /** Main thread: one alert naming each refused device and why; rebuilt only on a change. */
+    /** Rebuilt only on a change. */
     private void updateRefusedAlert() {
         refusedText.setLength(0);
         for (int i = 0; i < devices.size(); i++) {
@@ -283,33 +264,28 @@ public final class PhoenixDeviceSet {
         }
     }
 
-    /** Why the device's config is not being retried, or null if it is (or it took). */
+    /** Null if the config is being retried (or took). */
     public StatusCode refused(int index) {
         return refused.get(index);
     }
 
-    /** The device has taken its config since its last reboot. */
     public boolean configured(int index) {
         return configured.get(index) == 1;
     }
 
-    /** The device's status frames are arriving (Phoenix {@code isConnected}). */
     public boolean connected(int index) {
         Device d = devices.get(index);
         return d.device().isConnected() && (faults == null || !faults.unheard(d.name()));
     }
 
-    /** Every device's signal rates are set (false after a reboot until redone). */
     public boolean signalsSet() {
         return signalsSet;
     }
 
-    /** Reboots of one device seen since boot. */
     public long resets(int index) {
         return generation.get(index);
     }
 
-    /** Device reboots seen since boot. */
     public long resets() {
         return resets.get();
     }

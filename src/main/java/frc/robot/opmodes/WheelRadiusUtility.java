@@ -6,9 +6,8 @@ import org.wpilib.command2.CommandScheduler;
 import org.wpilib.opmode.OpMode;
 
 /**
- * Pit utility: on enable, spins in place to measure the wheel radius, until disabled. The estimate
- * is logged at Swerve/WheelRadius/Estimate and printed when it ends; copy it into the setting
- * swerve/wheelRadius. Run it on carpet, with room to spin.
+ * Pit utility: spins in place to measure the wheel radius until disabled. Estimate is logged at
+ * Swerve/WheelRadius/Estimate; copy it to setting swerve/wheelRadius. Run on carpet with room.
  */
 public final class WheelRadiusUtility implements OpMode {
     private final Command spin;

@@ -5,11 +5,7 @@ import frc.spectrumLib.framework.OpModeLoop;
 import org.wpilib.opmode.OpMode;
 import org.wpilib.system.Timer;
 
-/**
- * The simplest real auto: drive straight ahead, robot-relative, for a fixed time, then hold still
- * until auto ends. A placeholder until the Choreo auto builder makes match autos; also a quick
- * check that auto runs.
- */
+/** Drives straight ahead, robot-relative, for a fixed time, then holds still. Placeholder. */
 public final class DriveForwardAuto implements OpMode {
     private static final String NAME = "driveForwardAuto";
     private static final double SPEED = 1.0; // m/s
@@ -27,7 +23,7 @@ public final class DriveForwardAuto implements OpMode {
 
     @Override
     public void start() {
-        // Robot clock: a logged input, so replay ends the drive on the same loop.
+        // The robot clock is a logged input, so replay ends the drive on the same loop.
         start = Timer.getTimestamp();
         loop.set(step);
     }

@@ -44,13 +44,13 @@ class RobotAccelerationLimiterTest {
 
     @Test
     void drivingStraightWhileSpinningIsNotHeldBack() {
-        // The case the wheel-acceleration limit could not follow: a straight line on the field
-        // at a fast spin. Every wheel's speed swings each turn, but the robot does not accelerate.
+        // Straight line on the field at a fast spin: wheel speeds swing but the robot does not
+        // accelerate.
         var g = stopped();
         double heading = 0;
         double spin = 0;
         // Slower than the corners' own speed from the spin (8 rad/s at 0.25 m): faster than
-        // that, the wheels have to whip around each turn and the steer rate limits it.
+        // that, the wheels have to swing around each turn and the steer rate limits it.
         double speed = 1.0;
         double worstSpeedError = 0;
         for (int k = 0; k < 400; k++) {
@@ -158,8 +158,8 @@ class RobotAccelerationLimiterTest {
 
     @Test
     void aTurningWheelComesToRestWhenTheRequestGoesAway() {
-        // On the robot a module kept turning at 400 deg/s with the sticks centered: a still wheel
-        // was told to hold where it pointed, which followed its own motion.
+        // A still wheel told to hold where it points follows its own motion. With the sticks
+        // centered, a turning module then keeps turning (400 deg/s on the robot).
         var g = stopped();
         int k = 0;
         // Wheels forward, asked straight left: they start turning before the robot moves.

@@ -1,20 +1,17 @@
 package frc.spectrumSim.field;
 
 /**
- * The floor's height across the field, so the sim robot rides over bumps and ramps. Each bump is a
- * box footprint (center, length along its heading, width across) whose top starts at {@code edge}
- * above the carpet at both ends, rises at its ramp angle, and is capped at its height: a 2026 BUMP
- * (a ridge with a small lip at each ramp's foot), a flat platform with ramps, or a single step.
- * Loaded from a field file by {@link FieldMap}.
+ * The floor's height across the field. Each bump is a box footprint (center, length along its
+ * heading, width across) whose top starts at {@code edge} above the carpet at both ends, rises at
+ * its ramp angle, and is capped at its height. Loaded from a field file by {@link FieldMap}.
  *
- * <p>Field frame (m). Steps too steep to drive up belong in {@link Arena} as walls, not here.
- * Allocation-free lookups; immutable, so safe from any thread.
+ * <p>Field frame (m). Steps too steep to drive up belong in {@link Arena} as walls. Allocation-free
+ * and immutable, so safe from any thread.
  */
 public final class Terrain {
-    /** One bump: center, unit heading, half sizes, height, rise per meter of ramp, lip height. */
+    /** Per bump: center, unit heading, half sizes, height, rise per meter of ramp, lip height. */
     private final double[] cx, cy, cos, sin, halfLength, halfWidth, height, slope, edge;
 
-    /** A flat floor. */
     public static final Terrain FLAT = new Terrain(new double[0][]);
 
     /**
@@ -62,9 +59,7 @@ public final class Terrain {
 
     /**
      * The floor's slope at a field point (rise per meter along field x and y) into {@code out}.
-     * Exact, not differenced: the lip at a ramp's foot and a bump's side faces are steps of no
-     * length, so they add no slope (the plane fit under the wheels still lifts the robot over
-     * them).
+     * Exact, not differenced. Lips and side faces are steps of no length, so they add no slope.
      */
     public void slope(double x, double y, double[] out) {
         double z = 0, gx = 0, gy = 0;
@@ -78,7 +73,7 @@ public final class Terrain {
                 double h = Math.min(height[i], ramp);
                 if (h > z) {
                     z = h;
-                    // On a ramp the floor falls away from the middle; on the cap it is level.
+                    // Falls away from the middle on a ramp; level on the cap.
                     double s = ramp < height[i] ? -Math.signum(signedAlong) * slope[i] : 0;
                     gx = s * cos[i];
                     gy = s * sin[i];
@@ -89,7 +84,6 @@ public final class Terrain {
         out[1] = gy;
     }
 
-    /** Bumps in this terrain. */
     public int bumps() {
         return cx.length;
     }

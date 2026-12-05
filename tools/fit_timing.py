@@ -1,13 +1,10 @@
-"""Fits the sim's timing and power from real SystemCore match logs: main loop cycle time, CAN sample
-spacing and failed reads, camera latency, and battery open-circuit voltage over a match.
+"""Loop time, CAN sample spacing, failed reads, camera latency and battery sag from match logs.
 
     python tools/fit_timing.py [<log.wpilog> ...]   (default: FM's TXMAN1 matches)
 
-Uses each log's first 155 s enabled. Keys are FM 2026's (LoggedRobot/FullCycleMS,
-Swerve/OdometryTimestamps, Swerve/FailedDaqs and SuccessfulDaqs, Vision/Orin/orin-left/LatencyMs,
-BatteryLogger/BatteryVoltage and Current).
+Uses each log's first 155 s enabled. Keys are FM 2026's.
 """
-import sys,glob,math,statistics; sys.path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import sys,glob,statistics; sys.path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
 from wpilog_read import read_wpilog, series
 logs=sys.argv[1:] or sorted(glob.glob("../2026-FM-SystemCore/logs/txman1-ns/*_q*_ns.wpilog"))
 cyc=[]; per=[]; fails=[]; succ=[]; vb=[]; lat=[]

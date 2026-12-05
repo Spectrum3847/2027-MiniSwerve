@@ -1,20 +1,18 @@
 package frc.spectrumSim.field;
 
 /**
- * Another robot on the sim field: a partner to drive around or an opponent to push against. It
- * drives like a swerve on carpet, simply: it accelerates toward what its {@link Behavior} wants, no
+ * Another robot on the sim field. It accelerates toward the velocity its {@link Behavior} gives, no
  * harder than its tires allow ({@link #friction} g), so in a pushing match the one with more
- * traction and weight wins, and a parked robot slides only when pushed harder than its tires hold.
+ * traction and weight wins.
  */
 public final class SimRobot {
     private static final double GRAVITY = 9.81;
 
-    /** What the robot wants to do this step: a field-frame velocity. */
+    /** The field-frame velocity the robot asks for this step. */
     public interface Behavior {
         /**
          * Fills {@code out} with the wanted field velocity: vx, vy (m/s), omega (rad/s).
          *
-         * @param self this robot
          * @param target the robot being simulated (ours), e.g. for a defender to chase
          * @param time seconds since the arena started
          */
@@ -34,14 +32,6 @@ public final class SimRobot {
 
     private final double[] want = new double[3];
 
-    /**
-     * @param x start on the field (m)
-     * @param y start on the field (m)
-     * @param heading start heading (rad)
-     * @param massKg weight ready to play
-     * @param length bumper outline (m)
-     * @param width bumper outline (m)
-     */
     public SimRobot(
             double x,
             double y,
@@ -57,7 +47,7 @@ public final class SimRobot {
         body.y = y;
         body.heading = heading;
         body.mass = massKg;
-        // A box robot: about the inertia of a uniform plate.
+        // Uniform plate.
         body.inertia = massKg * (length * length + width * width) / 12;
         body.length = length;
         body.width = width;
@@ -67,7 +57,6 @@ public final class SimRobot {
         this.behavior = behavior;
     }
 
-    /** One step: tires accelerate toward the wanted motion, then the body moves. */
     void step(Arena.Body target, double time, double dt) {
         behavior.want(body, target, time, want);
         double wx = want[0], wy = want[1];
@@ -78,7 +67,7 @@ public final class SimRobot {
         }
         double dvx = wx - body.vx, dvy = wy - body.vy;
         double dv = Math.hypot(dvx, dvy);
-        double most = friction * GRAVITY * dt; // the tires' limit this step
+        double most = friction * GRAVITY * dt; // tire limit this step
         if (dv > most) {
             dvx *= most / dv;
             dvy *= most / dv;
@@ -86,7 +75,7 @@ public final class SimRobot {
         body.vx += dvx;
         body.vy += dvy;
         double wOmega = Math.max(-maxTurn, Math.min(maxTurn, want[2]));
-        // Turning is traction-limited too: the tires' push at the corners' radius, over inertia.
+        // Turning is traction-limited too: tire push at the corner radius, over inertia.
         double radius = Math.hypot(body.length, body.width) / 2;
         double mostTurn = most * radius * body.mass / body.inertia;
         body.omega += Math.max(-mostTurn, Math.min(mostTurn, wOmega - body.omega));
@@ -95,7 +84,7 @@ public final class SimRobot {
         body.heading += body.omega * dt;
     }
 
-    /** Holds a spot (brakes): only moves when pushed harder than its tires hold. */
+    /** Holds a spot; moves only when pushed harder than its tires hold. */
     public static Behavior parked() {
         return (self, target, time, out) -> {
             out[0] = 0;
@@ -104,10 +93,7 @@ public final class SimRobot {
         };
     }
 
-    /**
-     * Drives back and forth between two points at {@code speed}, turning nowhere: a robot crossing
-     * the field.
-     */
+    /** Drives back and forth between two points at {@code speed}, without turning. */
     public static Behavior shuttle(double x1, double y1, double x2, double y2, double speed) {
         double len = Math.hypot(x2 - x1, y2 - y1);
         if (len < 1e-3 || !(speed > 0)) {
@@ -127,10 +113,7 @@ public final class SimRobot {
         };
     }
 
-    /**
-     * Plays defense: drives at the simulated robot at {@code speed} and keeps pushing into it,
-     * turning to face it.
-     */
+    /** Drives at the simulated robot at {@code speed}, pushing into it and facing it. */
     public static Behavior defender(double speed) {
         return (self, target, time, out) -> {
             double dx = target.x - self.x, dy = target.y - self.y;

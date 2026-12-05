@@ -10,18 +10,14 @@ import frc.spectrumLib.telemetry.Alert;
 import org.littletonrobotics.junction.Logger;
 
 /**
- * The robot's LED strip: what the robot is doing and whether it needs attention, readable from
- * across the pit. One short strip on a SpectrumShine board, in Spectrum's purple and white.
+ * The robot's LED strip on a SpectrumShine board. The middle shows the mode ({@link Strip}); a few
+ * LEDs at each end show trouble ({@link Ends}), so a warning never hides whether the robot is
+ * enabled. An e-stop, and a low battery while disabled, take the whole strip.
  *
- * <p>The middle of the strip shows the mode ({@link Strip}); a few LEDs at each end show trouble
- * ({@link Ends}), so a warning never hides whether the robot is enabled. Two things take the whole
- * strip: an e-stop, and a low battery while disabled (when it can still be swapped).
+ * <p>Purple and white mean fine, yellow a warning, orange the battery, red faults and e-stop.
  *
- * <p>Purple and white mean the robot is fine. Yellow is a warning, orange the battery, and red is
- * kept for faults and e-stop.
- *
- * <p>LEDs are feedback only (AGENTS.md "Finish the match"): a missing or faulted board is an alert
- * and nothing else. Everything here is decided from logged inputs, so replay shows the same strip.
+ * <p>Feedback only: a missing or faulted board is an alert and nothing else. Decided from logged
+ * inputs, so replay shows the same strip.
  *
  * <p>Index: {@link Strip} | {@link Ends} | {@link #strip} | {@link #ends} | {@link #periodic}
  */
@@ -85,12 +81,7 @@ public final class Leds {
     private final Alert boardFault = new Alert("", Alert.Level.MEDIUM);
     private int shownFaults;
 
-    /**
-     * @param io the board
-     * @param count LEDs on the strip
-     * @param endLeds LEDs at each end for warnings and faults (kept under half the strip)
-     * @param brightness 0..255
-     */
+    /** {@code endLeds} is kept under half the strip; {@code brightness} is 0..255. */
     public Leds(ShineIO io, int count, int endLeds, int brightness) {
         this.io = io;
         this.count = Math.max(1, count);
@@ -98,11 +89,7 @@ public final class Leds {
         this.brightness = Math.max(0, Math.min(255, brightness));
     }
 
-    /**
-     * The mode pattern for this loop.
-     *
-     * @param batteryLow the resting battery voltage is under the low-battery setting
-     */
+    /** The mode pattern for this loop. */
     public static Strip strip(
             boolean eStopped,
             boolean driverStationAttached,
@@ -128,10 +115,7 @@ public final class Leds {
     /**
      * The end markers for this loop.
      *
-     * @param faults active high-level alerts
-     * @param warnings active medium-level alerts, the low-battery alert among them
-     * @param batteryLow the resting battery voltage is under the low-battery setting (itself a
-     *     medium-level alert, shown as the battery rather than as a general warning)
+     * @param warnings medium-level alerts, the low-battery alert among them
      * @param strip what the middle shows: a low battery already on the whole strip is not repeated
      */
     public static Ends ends(int faults, int warnings, boolean batteryLow, Strip strip) {
@@ -146,12 +130,7 @@ public final class Leds {
         return others > 0 ? Ends.WARNING : Ends.NONE;
     }
 
-    /**
-     * Main loop, each loop, after the alerts have been counted.
-     *
-     * @param faults active high-level alerts
-     * @param warnings active medium-level alerts
-     */
+    /** Main loop, each loop, after the alerts have been counted. */
     public void periodic(
             boolean eStopped,
             boolean driverStationAttached,
@@ -178,17 +157,14 @@ public final class Leds {
         Strip strip =
                 strip(eStopped, driverStationAttached, enabled, autonomous, utility, batteryLow);
         Ends ends = ends(faults, warnings, batteryLow, strip);
-        // With end markers on, the mode keeps to the middle: a moving pattern (the sweeping eye)
-        // would otherwise spend part of each pass hidden under them.
+        // Keep the mode to the middle so a moving pattern is not hidden under the end markers.
         int covered = ends == Ends.NONE ? 0 : endLeds;
         io.setSlot(SLOT_STRIP, strip.pattern, covered, count - 2 * covered, brightness);
         io.setSlot(SLOT_LEFT_END, ends.pattern, 0, endLeds, brightness);
         io.setSlot(SLOT_RIGHT_END, ends.pattern, count - endLeds, endLeds, brightness);
         io.send();
 
-        // What the middle of the LED strip shows.
         Logger.recordOutput("Leds/Strip", strip);
-        // What the LEDs at each end of the strip show.
         Logger.recordOutput("Leds/Ends", ends);
     }
 }

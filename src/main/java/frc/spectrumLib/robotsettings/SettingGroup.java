@@ -30,7 +30,7 @@ public final class SettingGroup {
         return number(key, defaultValue, units, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY);
     }
 
-    /** A number within {@code [min, max]}; a file or dashboard value outside it is refused. */
+    /** A number within {@code [min, max]}. A file or dashboard value outside it is refused. */
     public DoubleSetting number(
             String key, double defaultValue, String units, double min, double max) {
         return add(new DoubleSetting(name, key, defaultValue, units, min, max));

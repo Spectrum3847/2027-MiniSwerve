@@ -2,15 +2,11 @@ package frc.spectrumLib.swerve;
 
 /**
  * How hard one drive motor can speed its wheel up at a given wheel speed and battery voltage, so
- * the setpoint generator never plans more than the motor can deliver (the idea from team 254's
- * generator). At low speed the stator (slip) current limit caps torque; as the wheel speeds up,
- * back-EMF leaves less voltage to drive current, and the supply current limit caps torque further.
- * Without this the generator plans a constant acceleration the motor cannot follow near top speed,
- * and the wheels fall behind their setpoints.
+ * the setpoint generator never plans more than the motor can deliver. The stator current limit caps
+ * torque at low speed; back-EMF and the supply current limit cap it near top speed.
  *
- * <p>Only speeding up is limited here: braking is helped by back-EMF, so it stays at the traction
- * limit. Rotor inertia is left out (a few percent at these gear ratios). Allocation-free; safe on
- * the swerve thread.
+ * <p>Only speeding up is limited: back-EMF helps braking, so that stays at the traction limit.
+ * Rotor inertia is left out (a few percent). Allocation-free; safe on the swerve thread.
  */
 public final class DriveMotorLimit {
     private final double kT;
@@ -64,7 +60,6 @@ public final class DriveMotorLimit {
         double backEmf = kE * Math.abs(wheelSpeed) * rotorPerWheelMeter;
         double amps = Math.min(statorLimit, (volts - backEmf) / resistance);
         if (supplyLimit > 0 && amps > 0) {
-            // Battery current is stator current times motor volts over battery volts.
             double supply = amps * (amps * resistance + backEmf) / volts;
             if (supply > supplyLimit) {
                 // Solve R I^2 + backEmf I = limit * volts for I.

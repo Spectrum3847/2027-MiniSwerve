@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Runs the sim scripts that prove the robot keeps driving through faults, headless, and checks
-# each log (tools/sim_check.py). CI runs this on pull requests; tools/check.sh (the pre-push
-# hook) does not, because it takes a few minutes. Run it by hand after touching the drive path.
+# Runs the headless sim scripts and checks each log (tools/sim_check.py). CI runs it; check.sh
+# does not (a few minutes), so run it by hand after touching the drive path.
 #   tools/sim_check.sh            all of them
 #   tools/sim_check.sh guards     one
 set -euo pipefail
@@ -15,7 +14,7 @@ for script in "${scripts[@]}"; do
   mkdir -p "$out"
   echo "sim_check: running $script"
   start=""
-  # The red script starts facing away from the red driver, clear of the walls.
+  # red starts facing away from the driver, clear of the walls
   if [ "$script" = "red" ]; then start="10,4,180"; fi
   MINISWERVE_SIM_SCRIPT="$script" MINISWERVE_SIM_LOG_DIR="$out" SPECTRUM_SIM_START="$start" \
     sh ./gradlew run -PnoSimGui -q > "$out/run.txt" 2>&1 || { tail -40 "$out/run.txt"; exit 1; }

@@ -12,7 +12,7 @@ import java.util.Optional;
 /** {@link Pn532Transport} over jSerialComm. Works on Windows (COMn) and Linux (/dev/ttyUSBn). */
 public class SerialTransport implements Pn532Transport {
 
-    /** WCH CH340/CH341, the USB-serial chip on the reader we have. */
+    /** WCH CH340/CH341, the reader's USB-serial chip. */
     public static final int CH340_VID = 0x1A86;
 
     public static final int BAUD = 115200;
@@ -24,9 +24,8 @@ public class SerialTransport implements Pn532Transport {
     private final SerialPort port;
 
     /**
-     * jSerialComm 2.11.0 extracted its ARM64 DLL on our x64 Windows laptop and marked it read-only,
-     * so every later run failed with "Can't load ARM 64-bit .dll". Extract the DLL for the running
-     * JVM ourselves and point jSerialComm at it before its class loads.
+     * jSerialComm 2.11.0 extracts its ARM64 DLL on x64 Windows and marks it read-only, so later
+     * runs fail with "Can't load ARM 64-bit .dll". Extract the right DLL before its class loads.
      */
     private static void preloadWindowsNative() {
         if (System.getProperty("jSerialComm.library.path") != null) return;
@@ -83,21 +82,6 @@ public class SerialTransport implements Pn532Transport {
         return usb.length == 1 ? Optional.of(usb[0].getSystemPortPath()) : Optional.empty();
     }
 
-    /** One line per serial port, for the {@code ports} command. */
-    public static String describePorts() {
-        StringBuilder sb = new StringBuilder();
-        for (SerialPort p : SerialPort.getCommPorts()) {
-            sb.append(
-                    String.format(
-                            "%-16s VID %04X PID %04X  %s%n",
-                            p.getSystemPortPath(),
-                            p.getVendorID() & 0xFFFF,
-                            p.getProductID() & 0xFFFF,
-                            p.getPortDescription()));
-        }
-        return sb.length() == 0 ? "(no serial ports)\n" : sb.toString();
-    }
-
     @Override
     public void write(byte[] data) throws IOException {
         int n = port.writeBytes(data, data.length);
@@ -106,10 +90,9 @@ public class SerialTransport implements Pn532Transport {
     }
 
     /**
-     * Polls instead of using jSerialComm's read timeouts. On Linux those map to termios VTIME,
-     * which counts in 100 ms steps, so the sub-100 ms timeouts {@link Pn532} asks for became "don't
-     * wait" and the reader's ACK was missed (seen on the Pi: every command after the first failed
-     * with "no ACK"). Windows had honored them, which is why the laptop tests passed.
+     * Polls instead of using jSerialComm's read timeouts: on Linux those map to termios VTIME (100
+     * ms steps), so the sub-100 ms timeouts {@link Pn532} asks for become "don't wait" and the ACK
+     * is missed.
      */
     @Override
     public int read(byte[] buf, int timeoutMs) throws IOException {

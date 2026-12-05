@@ -2,9 +2,8 @@ package frc.spectrumLib.swerve;
 
 /**
  * What the main loop wants the drivetrain to do, read by the swerve thread every cycle. Immutable:
- * the main loop publishes a new one (at most 100 Hz) and the thread uses the latest.
+ * the main loop publishes a new one and the thread uses the latest.
  *
- * @param mode how to drive
  * @param vx forward (m/s), field or robot frame per {@code fieldRelative}
  * @param vy left (m/s)
  * @param omega CCW rotation (rad/s)
@@ -12,14 +11,13 @@ package frc.spectrumLib.swerve;
  * @param headingOffset with {@code useGyro}: field heading minus gyro yaw (rad), so the thread can
  *     use fresh yaw; without: the field heading itself (rad)
  * @param useGyro the gyro is good; false makes the thread use {@code headingOffset} as the heading
- * @param wheelForceFeedforwardX per-module force (N) along x, in the same frame as vx/vy, or null;
- *     CTRE's {@code WheelForceFeedforwardX}, from a path follower such as Choreo
+ * @param wheelForceFeedforwardX per-module force (N) along x, in the frame of vx/vy, or null (from
+ *     a path follower such as Choreo)
  * @param wheelForceFeedforwardY per-module force (N) along y, or null
- * @param maxWheelVelocity this cycle's top wheel speed (m/s), NaN for the configured one; e.g. a
- *     raised elevator lowering it to keep the robot from tipping
- * @param maxDriveAcceleration this cycle's wheel acceleration limit (m/s^2), NaN for configured
- * @param maxAngularVelocity this cycle's turn-rate limit (rad/s), NaN for none
- * @param maxAngularAcceleration this cycle's turn-acceleration limit (rad/s^2), NaN for none
+ * @param maxWheelVelocity top wheel speed this cycle (m/s), NaN for the configured one
+ * @param maxDriveAcceleration wheel acceleration limit (m/s^2), NaN for configured
+ * @param maxAngularVelocity turn-rate limit (rad/s), NaN for none
+ * @param maxAngularAcceleration turn-acceleration limit (rad/s^2), NaN for none
  */
 public record DriveRequest(
         Mode mode,
@@ -37,11 +35,9 @@ public record DriveRequest(
         double maxAngularAcceleration) {
 
     public enum Mode {
-        /** Motors neutral (brake or coast per config). */
         NEUTRAL,
-        /** Drive at the given chassis velocity. */
         VELOCITY,
-        /** Wheels in an X, not driving: hard to push. */
+        /** Wheels in an X, so the robot is hard to push. */
         X_LOCK
     }
 
@@ -61,7 +57,6 @@ public record DriveRequest(
                     Double.NaN,
                     Double.NaN);
 
-    /** A velocity request with no wheel force feedforward. */
     public static DriveRequest velocity(
             double vx,
             double vy,
@@ -85,14 +80,7 @@ public record DriveRequest(
                 Double.NaN);
     }
 
-    /**
-     * This request with this cycle's limits (NaN keeps the configured one).
-     *
-     * @param maxWheelVelocity m/s
-     * @param maxDriveAcceleration m/s^2
-     * @param maxAngularVelocity rad/s
-     * @param maxAngularAcceleration rad/s^2
-     */
+    /** This cycle's limits (m/s, m/s^2, rad/s, rad/s^2); NaN keeps the default. */
     public DriveRequest withLimits(
             double maxWheelVelocity,
             double maxDriveAcceleration,

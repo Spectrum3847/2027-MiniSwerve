@@ -1,14 +1,12 @@
 package frc.spectrumLib.swerve;
 
 /**
- * The drive force each wheel needs to follow the setpoint generator's plan: robot mass times the
- * planned acceleration (and turning inertia times the planned turn acceleration), shared among the
- * wheels that can push, plus what speeds up each wheel's own rotor. Sent as torque-current
- * feedforward, so the drive velocity loop corrects only what is left; without it a wheel must fall
- * behind its setpoint before kP supplies the current.
+ * The drive force each wheel needs to follow the setpoint generator's plan: mass times planned
+ * acceleration (and turning inertia times turn acceleration), shared among the wheels that can
+ * push, plus what speeds up each rotor. Sent as torque-current feedforward.
  *
- * <p>Only the part of each wheel's force along the wheel is returned: the rest (the sideways force
- * of a turn) comes from the tire, not the drive motor. Allocation-free; swerve thread.
+ * <p>Only the force along the wheel is returned; sideways force comes from the tire. Allocation-
+ * free. Swerve thread.
  */
 public final class DriveAccelerationFeedforward {
     private final double[] mx;
@@ -47,7 +45,7 @@ public final class DriveAccelerationFeedforward {
     }
 
     /**
-     * Each wheel's feedforward force along where it points (N), for this cycle's plan.
+     * Each wheel's feedforward force along where it points (N).
      *
      * @param ax planned robot acceleration along robot x (m/s^2), as the floor sees it
      * @param ay planned robot acceleration along robot y (m/s^2)
@@ -80,7 +78,7 @@ public final class DriveAccelerationFeedforward {
             finite &= Double.isFinite(out[i]);
         }
         if (!finite) {
-            // A NaN here would become a NaN motor command: send no feedforward this cycle.
+            // A NaN would become a NaN motor command.
             java.util.Arrays.fill(out, 0.0);
         }
     }

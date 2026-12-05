@@ -9,17 +9,14 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * The team's battery list: {@code UID,name} per line, {@code #} comments (the same {@code
- * batteries.csv} SpectrumBatteryLogger keeps). It names a battery whose tag has no name written on
- * it. Read once at boot; the robot never writes it.
+ * The team's battery list ({@code UID,name} per line, {@code #} comments), for tags with no name
+ * written on them. Read once at boot.
  */
 public final class BatteryNames {
     private final Map<String, String> names = new HashMap<>();
 
-    /** An empty list. */
     public BatteryNames() {}
 
-    /** Parses list text (a bad line is skipped). */
     public static BatteryNames parse(String text) {
         BatteryNames list = new BatteryNames();
         for (String line : text.split("\\R")) {
@@ -35,10 +32,7 @@ public final class BatteryNames {
         return list;
     }
 
-    /**
-     * Reads the list file, or returns an empty list if it is missing or unreadable (the tag's own
-     * name and UID still identify the battery).
-     */
+    /** Missing or unreadable file gives an empty list. */
     public static BatteryNames load(Path file) {
         try {
             return Files.exists(file)
@@ -49,12 +43,11 @@ public final class BatteryNames {
         }
     }
 
-    /** Listed name for a UID, or "" if it is not listed. */
+    /** "" if the UID is not listed. */
     public String name(String uid) {
         return names.getOrDefault(key(uid), "");
     }
 
-    /** How many batteries are listed. */
     public int size() {
         return names.size();
     }

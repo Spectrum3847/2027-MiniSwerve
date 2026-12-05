@@ -19,13 +19,13 @@ import org.wpilib.system.RobotController;
 /**
  * The drivetrain in the desktop sim, repeatable: each motor is a {@link TalonFXModel} given the
  * same configs ({@link SwervePhoenixConfigs}) and requests ({@link SwerveRequests}) the robot
- * sends, and {@link SwervePhysicsSim} moves them, all on the {@link SimClock}. Two runs of the same
- * script give the same log, and a run is as fast as the computer allows.
+ * sends, and {@link SwervePhysicsSim} moves them, all on the {@link SimClock}.
  *
- * <p>Simulated faults ({@link SimFaults}) act here as on the robot: an unheard device's readings
- * freeze, an unpowered one ignores commands and makes no torque, failed configs leave a motor
- * unconfigured (no gains: it makes no torque) until a retry works, and a reboot forgets the motor's
- * request.
+ * <p>Over 400 lines: it is the one place every simulated swerve device and its faults meet.
+ *
+ * <p>Simulated faults ({@link SimFaults}) act as on the robot: an unheard device's readings freeze,
+ * an unpowered one ignores commands and makes no torque, failed configs leave a motor unconfigured
+ * until a retry works, and a reboot forgets the motor's request.
  *
  * <p>With no clock it steps itself one period per {@link #waitForSample} (tests and tools).
  *
@@ -48,10 +48,7 @@ public final class SwerveIOSim implements SwerveIO {
     private final SwerveRequests requests;
     private final long ticksPerPeriod;
 
-    /**
-     * Spacing between samples on a real SystemCore CAN bus at 250 Hz (ms, and share): FM's 13
-     * TXMAN1 matches, 457,911 samples, rounded to whole ms (mean 4.1 ms, about 243 Hz).
-     */
+    /** Sample spacing on a real SystemCore CAN bus at 250 Hz (ms, share), measured by FM. */
     private static final int[] SPACING_MS = {2, 3, 4, 5, 6, 7, 8};
 
     private static final double[] SPACING_SHARE = {
@@ -60,13 +57,11 @@ public final class SwerveIOSim implements SwerveIO {
 
     private static final double SPACING_TOTAL = 0.9998;
 
-    /** Share of reads that fail (stale frames), from the same matches. */
+    /** Share of reads that fail (stale frames), measured by FM. */
     private static final double FAILED_READ = 350.0 / 420060;
 
-    /** Seeded: sample timing repeats run to run. */
     private final java.util.Random canRandom = new java.util.Random(250);
 
-    /** Ticks until the next sample: the measured spacing, scaled to this loop's rate. */
     private long nextSpacing() {
         double u = canRandom.nextDouble();
         double total = SPACING_TOTAL;
@@ -111,10 +106,7 @@ public final class SwerveIOSim implements SwerveIO {
     private final long[] steerResets = new long[8];
     private boolean driveBrake = true;
 
-    /**
-     * @param clock the sim clock, or null to step one period per sample
-     * @param faults simulated device faults, or null
-     */
+    /** {@code clock} null steps one period per sample; {@code faults} may be null. */
     public SwerveIOSim(
             PhoenixSwerveConfig cfg, SwervePhysicsSim sim, SimFaults faults, SimClock clock) {
         this.cfg = cfg;
@@ -155,7 +147,6 @@ public final class SwerveIOSim implements SwerveIO {
         }
     }
 
-    /** One physics tick: the motors see the robot's enable, then everything moves. */
     private void physicsStep(double dt) {
         boolean enabled = RobotState.isEnabled();
         for (int i = 0; i < n; i++) {
@@ -167,15 +158,12 @@ public final class SwerveIOSim implements SwerveIO {
 
     @Override
     public void waitForSample(SwerveSample out) {
-        // A read now and then misses its frames, as Phoenix's waitForAll times out (FM's 13 TXMAN1
-        // matches failed 350 of 420,060): it waits out the timeout (two periods) and returns the
-        // readings it had, stale.
+        // A failed read waits out Phoenix's waitForAll timeout (two periods), returns stale data.
         boolean failed = canRandom.nextDouble() < FAILED_READ;
         long wait = nextSpacing() + (failed ? 2 * ticksPerPeriod : 0);
         if (clock != null) {
             tick = clock.awaitTick(tick + wait);
-            // When it was read, on the robot clock the cameras use. (Timer.getTimestamp is
-            // AdvantageKit's loop start: every sample in a loop would share it.)
+            // Robot clock, as the cameras use. Timer.getTimestamp is the loop start, shared by all.
             out.timestamp = RobotController.getMonotonicTime() * 1e-9;
         } else {
             for (long k = 0; k < wait; k++) {
@@ -252,7 +240,7 @@ public final class SwerveIOSim implements SwerveIO {
 
     @Override
     public void open() {
-        // A restarted swerve thread: the clock must wait for it again.
+        // A restarted swerve thread, so the clock must wait for it again.
         if (left && simClock != null) {
             left = false;
             clock = simClock.join();
@@ -275,7 +263,7 @@ public final class SwerveIOSim implements SwerveIO {
         }
     }
 
-    /** As PhoenixDeviceSet: a rebooted device is reconfigured; a failed config is retried. */
+    /** As PhoenixDeviceSet: a rebooted device is reconfigured, a failed config retried. */
     @Override
     public void retryFailedConfigs() {
         for (int d = 0; d < names.length; d++) {
@@ -352,7 +340,7 @@ public final class SwerveIOSim implements SwerveIO {
             h.pigeonFirmware = "sim";
         }
         h.supplyVoltage = volts;
-        // No wiring resistance modeled: every motor sees the battery.
+        // No wiring resistance, so every motor sees the battery.
         java.util.Arrays.fill(h.driveSupplyVoltage, volts);
         java.util.Arrays.fill(h.steerSupplyVoltage, volts);
         h.pigeonConnected = !unheard("Pigeon") && configured[3 * n];
@@ -373,7 +361,6 @@ public final class SwerveIOSim implements SwerveIO {
         return faults != null && faults.unheard(device);
     }
 
-    /** The physics' view of the devices: our TalonFX models and ideal sensors. */
     private final class Devices implements SwerveSimDevices {
         @Override
         public double driveAmps(int i, double driveMotorOmega, double batteryVolts, double dt) {
@@ -396,7 +383,7 @@ public final class SwerveIOSim implements SwerveIO {
                 double driveMotorOmega,
                 double batteryVolts,
                 boolean encoderAlive) {
-            // The fused steer sensor is the CANcoder; rotor and CANcoder agree in the sim.
+            // Fused steer sensor is the CANcoder; rotor and CANcoder agree in the sim.
             steerRotor[i] = steerRot * cfg.steerRatio();
             steerRotorRps[i] = steerOmega * cfg.steerRatio() / (2 * Math.PI);
             driveRotor[i] = driveRotorRot;

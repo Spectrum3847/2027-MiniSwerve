@@ -70,10 +70,8 @@ class SwerveSetpointGeneratorTest {
 
     @Test
     void aStickSweptInACircleNeverStopsTheWheels() {
-        // Full stick swept around at 1.6 rev/s, as drivers did on the stand: about 10 rad/s, well
-        // under the steer limit. The wheels must turn to follow it, not stop: braking for each
-        // cycle's own step once held turns to ~3.3 rad/s, and the lag that built up then looked
-        // like a reversal.
+        // Stick swept at 1.6 rev/s (~10 rad/s, under the steer limit): the wheels must follow.
+        // Braking for each cycle's own step would cap turns at ~3.3 rad/s and look like a reversal.
         var g = stopped();
         double slowest = Double.MAX_VALUE;
         for (int k = 0; k < 2500; k++) {
@@ -90,8 +88,8 @@ class SwerveSetpointGeneratorTest {
 
     @Test
     void stoppingASweptStickSlowsTheWheelsWithinTheSteerLimit() {
-        // A fast sweep, then the stick held still: the wheels were planned to stop turning in one
-        // cycle from ~17 rad/s, and the steer motors slammed and overshot ~20 deg on the robot.
+        // Fast sweep, then the stick held still: stopping the turn in one cycle from ~17 rad/s
+        // would slam the steer motors and overshoot ~20 deg.
         var g = stopped();
         double maxRateStep = SwerveSetpointGenerator.DEFAULT_STEER_ACCELERATION * DT + 1e-6;
         double[] lastA = new double[4];
@@ -124,8 +122,7 @@ class SwerveSetpointGeneratorTest {
 
     @Test
     void reversingAFewDegreesOffStraightFlipsTheWheelsInsteadOfTurningThem() {
-        // Field-relative driving is never exactly along the robot's x: the stick and heading put
-        // a small sideways part in both requests, so a straight line between them misses zero.
+        // Field-relative requests carry a small sideways part: the line between them misses zero.
         double off = Math.toRadians(3);
         var g = stopped();
         for (int k = 0; k < 250; k++) {

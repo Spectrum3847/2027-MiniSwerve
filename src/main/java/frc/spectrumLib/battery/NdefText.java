@@ -5,9 +5,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Finds the battery name on an NTAG21x: the first NDEF Text record ("T"), as written by phone apps
- * such as NFC Tools. Other records, like the team URL, are skipped, so the name and the URL can be
- * in either order.
+ * Finds the battery name on an NTAG21x: the first NDEF Text record ("T"). Other records, like the
+ * team URL, are skipped.
  *
  * <p>NTAG layout (NFC Forum Type 2): page 3 is the capability container ({@code E1 ..} when NDEF
  * formatted, byte 2 = data area size / 8), user data starts at page 4 as TLVs. The NDEF message is
@@ -28,9 +27,7 @@ final class NdefText {
 
     private NdefText() {}
 
-    /**
-     * @return the first Text record's text, or null if the tag isn't NDEF formatted or has none
-     */
+    /** First Text record's text, or null if the tag isn't NDEF formatted or has none. */
     static String read(PageReader reader) throws IOException {
         byte[] first = reader.read16(CC_PAGE);
         if ((first[0] & 0xFF) != 0xE1) return null;
@@ -64,7 +61,7 @@ final class NdefText {
         return null;
     }
 
-    /** Walks the records of one NDEF message; null if none is a Text record or it's malformed. */
+    /** Null if no record is Text or the message is malformed. */
     static String firstText(byte[] b, int off, int len) {
         int p = off;
         int end = off + len;
@@ -116,7 +113,7 @@ final class NdefText {
         return null;
     }
 
-    /** User-data bytes from page 4 on, read from the tag only as far as the parser needs. */
+    /** User data from page 4 on, read only as far as the parser needs. */
     private static final class Data {
         private final PageReader reader;
         private final int limit;
@@ -133,9 +130,7 @@ final class NdefText {
             cache = buf.toByteArray();
         }
 
-        /**
-         * Reads more pages until {@code n} bytes are available; false if the data area is shorter.
-         */
+        /** False if the data area is shorter than {@code n}. */
         boolean ensure(int n) throws IOException {
             if (n > limit) return false;
             while (cache.length < n) {

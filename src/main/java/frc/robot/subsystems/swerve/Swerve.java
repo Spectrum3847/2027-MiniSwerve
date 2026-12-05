@@ -34,32 +34,24 @@ import org.wpilib.math.util.Units;
 import org.wpilib.util.Alert.Level;
 
 /**
- * The drivetrain: wanted states on the main loop, our 250 Hz swerve thread underneath.
+ * The drivetrain: wanted states on the main loop, our 250 Hz swerve thread underneath. {@link
+ * #updateInputs()} runs before the command scheduler; commands and OpModes {@link #request} states
+ * every loop; {@link #applyWantedState()} runs after, resolves the newest ask ({@link
+ * WantedState#resolve}) and sends the thread a {@link DriveRequest}.
  *
- * <p>Main loop: {@link #updateInputs()} (drain samples, log, odometry) runs before the command
- * scheduler; commands and OpModes {@link #request} states every loop they want them; {@link
- * #applyWantedState()} after the scheduler picks the newest ask ({@link WantedState#resolve}) and
- * turns it into a {@link DriveRequest} for the thread.
- *
- * <p>Over 400 lines: the wanted states, the request each becomes and the logging of both are kept
- * together so the path from "what was asked" to "what the thread was sent" reads in one file. The
- * field heading ({@link FieldHeading}), the thread watch ({@link SwerveThreadWatch}) and
- * housekeeping ({@link SwerveUtilities}) are their own files.
+ * <p>Over 400 lines: the path from "what was asked" to "what the thread was sent", and its logging,
+ * reads in one file.
  *
  * <p>Index: {@link State} | constructor | {@link #updateInputs} | {@link #applyWantedState} |
  * {@link #applyLimp} | commands | pose
  */
 public final class Swerve implements Subsystem {
     public enum State {
-        /** Motors neutral. */
         IDLE,
-        /** Field-relative driving from the pilot's sticks. */
         TELEOP_DRIVE,
-        /** Wheels in an X. */
         X_LOCK,
-        /** Spin in place to measure the wheel radius (utility mode). */
         WHEEL_RADIUS_CHARACTERIZATION,
-        /** Robot-relative velocity from an auto or utility ({@link #driveRobotRelative}). */
+        /** From an auto or utility ({@link #driveRobotRelative}). */
         ROBOT_VELOCITY
     }
 
@@ -68,10 +60,7 @@ public final class Swerve implements Subsystem {
     /** Sim steer friction (N m per rad/s at the module), fitted to FM's real steer overshoot. */
     private static final double SIM_STEER_FRICTION = 0.3;
 
-    /**
-     * Samples taken per main loop: 0.5 s at 250 Hz, so a long stall (GC, a settings reload) loses
-     * none; memory is no concern on SystemCore. The queue holds 1 s.
-     */
+    /** Samples per main loop: 0.5 s at 250 Hz, so a long stall (GC, settings reload) loses none. */
     private static final int MAX_SAMPLES_PER_LOOP = 128;
 
     private static final int SWERVE_THREAD_PRIORITY = 1;
@@ -120,10 +109,7 @@ public final class Swerve implements Subsystem {
     private DoubleSupplier teleopY = () -> 0;
     private DoubleSupplier teleopOmega = () -> 0;
 
-    /**
-     * @param simFaults simulated device faults (sim only; null otherwise)
-     * @param desktopSim the desktop sim (SpectrumSim); null on the robot and in replay
-     */
+    /** {@code simFaults} is sim only; {@code desktopSim} is null on the robot and in replay. */
     public Swerve(SimFaults simFaults, DesktopSim desktopSim) {
         this.simFaults = simFaults;
         double half = SwerveSettings.TRACK.get() / 2;
@@ -149,8 +135,7 @@ public final class Swerve implements Subsystem {
                                             SIM_STEER_FRICTION,
                                             mx,
                                             my,
-                                            // Nominal-size sim wheels: a wrong wheelRadius setting
-                                            // shows up as odometry error.
+                                            // Nominal size, so a wrong wheelRadius shows as error.
                                             Hardware.MK4iL2.NOMINAL_WHEEL_RADIUS_METERS,
                                             Units.inchesToMeters(
                                                     SwerveSettings.COG_HEIGHT_INCHES.get()),
@@ -169,7 +154,7 @@ public final class Swerve implements Subsystem {
             io = SwerveIO.NONE;
         }
         utilities = new SwerveUtilities(io, mx, my);
-        // The heading saved by the code that ran before this one (a code restart), as inputs.
+        // Heading saved before a code restart, as inputs.
         HeadingMemory memory =
                 new HeadingMemory(RunMode.CURRENT == RunMode.Mode.REAL ? HEADING_FILE : null);
         HeadingMemory.Saved saved = memory.load();
@@ -206,10 +191,7 @@ public final class Swerve implements Subsystem {
         }
     }
 
-    /**
-     * Where the field heading is kept across a code restart: memory-backed, so it is gone after the
-     * robot is powered off (see {@link HeadingMemory}).
-     */
+    /** Memory-backed, so it is gone after power-off (see {@link HeadingMemory}). */
     private static final java.nio.file.Path HEADING_FILE =
             java.nio.file.Path.of("/dev/shm/miniswerve-field-heading");
 
@@ -217,8 +199,8 @@ public final class Swerve implements Subsystem {
     private final SwerveThreadWatch threadWatch;
 
     /**
-     * Receives each 250 Hz sample, in order, with a continuous heading after it (rad: odometry's,
-     * unmoved by field-centric re-zeroing) and whether that heading came from the gyro.
+     * Each 250 Hz sample in order, with odometry's heading (rad, unmoved by field-centric
+     * re-zeroing) and whether it came from the gyro.
      */
     public interface SampleListener {
         void accept(SwerveSample sample, double heading, boolean fromGyro);
@@ -229,7 +211,6 @@ public final class Swerve implements Subsystem {
     private final double[] moduleX;
     private final double[] moduleY;
 
-    /** The pose estimator's feed: every sample, from the main loop's {@link #updateInputs}. */
     public void setSampleListener(SampleListener listener) {
         sampleListener = listener;
     }
@@ -243,14 +224,14 @@ public final class Swerve implements Subsystem {
         return out;
     }
 
-    /** Where the pilot's sticks come from: -1..1 field x, field y, rotation. */
+    /** Stick suppliers, -1..1: field x, field y, rotation. */
     public void setTeleopInputs(DoubleSupplier x, DoubleSupplier y, DoubleSupplier omega) {
         teleopX = x;
         teleopY = y;
         teleopOmega = omega;
     }
 
-    /** Main loop, before the scheduler: drain the 250 Hz samples, log them, run odometry. */
+    /** Main loop, before the scheduler. */
     public void updateInputs() {
         if (io.hasHardware()) {
             inputs.count = queue.drainTo(inputs.samples);
@@ -264,7 +245,7 @@ public final class Swerve implements Subsystem {
             inputs.staleRequestCycles = thread.staleRequestCycles();
             inputs.nonFiniteDropped = thread.nonFinite();
             if (simFaults != null && simFaults.consumeReset("Code/SwerveThread")) {
-                thread.dieForSim(); // sim script: the thread ends, as if it had died
+                thread.dieForSim(); // as if it had died
             }
             if (RobotLoop.everySeconds(0.1)) {
                 io.updateHealth(inputs.health);
@@ -279,15 +260,14 @@ public final class Swerve implements Subsystem {
             thread.setModuleCommands(trust.commands());
         }
         if (io.hasHardware() && RobotLoop.everySeconds(0.5)) {
-            // Keep retrying: a device that rebooted or missed its config comes back on its own.
+            // A device that rebooted or missed its config comes back on its own.
             io.retryFailedConfigs();
         }
         for (int s = 0; s < inputs.count; s++) {
             var sample = inputs.samples[s];
             odometry.update(sample, gyroOk() && sample.gyroOk, trust.weights(sample));
             if (sampleListener != null) {
-                // Odometry's heading (the gyro's when healthy, the wheels' when not) without the
-                // jumps of field-centric re-zeroing: a pose estimator would read them as turning.
+                // Without re-zeroing jumps, which a pose estimator would read as turning.
                 sampleListener.accept(
                         sample,
                         odometry.heading() - fieldHeading.resets(),
@@ -307,34 +287,30 @@ public final class Swerve implements Subsystem {
         logOutputs();
     }
 
-    /** Main loop, after the scheduler: turn the wanted state into a request for the thread. */
+    /** Main loop, after the scheduler. */
     public void applyWantedState() {
-        // After the OpMode and the scheduler, so every ask this loop counts.
         State wanted = state.resolve();
         DriveRequest request =
                 switch (wanted) {
                     case IDLE -> DriveRequest.NEUTRAL;
                     case X_LOCK -> DriveRequest.X_LOCK;
-                    // Robot-relative spin; the setpoint generator ramps it up and down.
                     case WHEEL_RADIUS_CHARACTERIZATION ->
                             DriveRequest.velocity(
                                     0, 0, SwerveSettings.WHEEL_RADIUS_SPIN.get(), false, 0, true);
                     case ROBOT_VELOCITY ->
                             DriveRequest.velocity(robotVx, robotVy, robotOmega, false, 0, true);
-                    // Sticks drive only in teleop: in auto and utility they hold still unless an
-                    // OpMode asks for something.
+                    // Sticks drive only in teleop.
                     case TELEOP_DRIVE -> {
                         if (!RobotState.isTeleop()) {
                             yield DriveRequest.NEUTRAL;
                         }
-                        // Sticks are in the driver's frame; turn them into the field frame.
+                        // Sticks are in the driver's frame.
                         double fwd = operatorForwardDirection();
                         double x = teleopX.getAsDouble() * maxDriveVelocity;
                         double y = teleopY.getAsDouble() * maxDriveVelocity;
                         double turn = teleopOmega.getAsDouble();
                         double omega = turn * maxAngularVelocity;
-                        // Always computed and logged, so a drive session shows what heading hold
-                        // would do before anyone turns it on; added only when enabled.
+                        // Always computed and logged; added only when enabled.
                         double hold =
                                 headingHold.calculate(
                                         headingHoldConfig,
@@ -357,9 +333,8 @@ public final class Swerve implements Subsystem {
                     }
                 };
         if (RobotState.isDisabled()) {
-            // The motors are off whatever is asked. Neutral keeps the thread's plan on the real
-            // wheels, so enabling with a stick already pushed ramps up from rest instead of
-            // starting at a speed the plan reached while nothing moved.
+            // Neutral keeps the thread's plan on the real wheels, so enabling with a stick
+            // pushed ramps up from rest.
             request = DriveRequest.NEUTRAL;
         }
         if (Double.isFinite(limitVelocity)
@@ -368,11 +343,11 @@ public final class Swerve implements Subsystem {
                 || Double.isFinite(limitAlpha)) {
             request = request.withLimits(limitVelocity, limitAcceleration, limitOmega, limitAlpha);
         }
-        // Robot-relative velocity an OpMode asked for: forward, left (m/s), CCW (rad/s).
+        // Forward, left (m/s), CCW (rad/s).
         Logger.recordOutput(
                 "Swerve/Request/RobotVelocity", new double[] {robotVx, robotVy, robotOmega});
-        // This cycle's lowered limits: wheel speed (m/s), wheel acceleration (m/s^2), turn rate
-        // (rad/s), turn acceleration (rad/s^2); NaN means configured. E.g. from a raised mechanism.
+        // This cycle's lowered limits: speed (m/s), acceleration (m/s^2), turn rate (rad/s),
+        // turn acceleration (rad/s^2); NaN means configured.
         Logger.recordOutput(
                 "Swerve/Request/Limits",
                 new double[] {limitVelocity, limitAcceleration, limitOmega, limitAlpha});
@@ -381,17 +356,15 @@ public final class Swerve implements Subsystem {
         limitOmega = Double.NaN;
         limitAlpha = Double.NaN;
         thread.setRequest(request);
-        // Module faults never stop the drivetrain: each module degrades on its own (ModuleTrust).
         state.setCurrent(wanted);
-        // The request sent to the swerve thread: vx, vy (m/s), omega (rad/s).
+        // vx, vy (m/s), omega (rad/s).
         Logger.recordOutput("Swerve/Request/Mode", request.mode());
         Logger.recordOutput("Swerve/Request/Velocity", requestVelocity(request));
     }
 
     /**
-     * The shortest path from the sticks to the wheels, for when {@link #applyWantedState} throws:
-     * robot-relative (stick forward is the robot's front), no heading hold, no limits from other
-     * mechanisms, nothing from odometry. Neutral outside teleop. Worse to drive, but it drives.
+     * Sticks to wheels with no other dependency, for when {@link #applyWantedState} throws:
+     * robot-relative, no heading hold, no limits, nothing from odometry. Neutral outside teleop.
      */
     public void applyLimp() {
         DriveRequest request = DriveRequest.NEUTRAL;
@@ -406,7 +379,6 @@ public final class Swerve implements Subsystem {
                             true);
         }
         thread.setRequest(request);
-        // The request sent to the swerve thread by the limp path (see Stages/SwerveApply).
         Logger.recordOutput("Swerve/Request/Mode", request.mode());
         Logger.recordOutput("Swerve/Request/Velocity", requestVelocity(request));
     }
@@ -420,16 +392,12 @@ public final class Swerve implements Subsystem {
         return requestVelocityLog;
     }
 
-    /** Battery voltage at the drive motors (V, logged input); 0 when none is reporting. */
+    /** Battery voltage at the drive motors (V); 0 when none is reporting. */
     public double supplyVoltage() {
         return inputs.health.supplyVoltage;
     }
 
-    /**
-     * The pose in 3D for AdvantageScope's 3D field: field x, y and heading from {@code pose}, roll
-     * and pitch from the Pigeon (logged inputs; flat while it is not connected). Height is not
-     * measured, so the robot stays on the carpet. For display only.
-     */
+    /** Display only: roll and pitch from the Pigeon (flat if not connected), height always 0. */
     public Pose3d pose3d(Pose2d pose) {
         return new Pose3d(
                 pose.getX(),
@@ -439,7 +407,6 @@ public final class Swerve implements Subsystem {
                         inputs.health.roll, inputs.health.pitch, pose.getRotation().getRadians()));
     }
 
-    /** The Pigeon is connected and configured (logged input). */
     private boolean gyroOk() {
         return inputs.health.pigeonConnected;
     }
@@ -453,35 +420,32 @@ public final class Swerve implements Subsystem {
     }
 
     private void logOutputs() {
-        // Heading hold's correction is being applied (false: computed and logged only).
+        // False: computed and logged only.
         Logger.recordOutput("Swerve/HeadingHold/Applied", headingHoldEnabled);
         if (inputs.count > 0) {
             var last = inputs.samples[inputs.count - 1];
             for (int i = 0; i < MODULES; i++) {
                 velocityError[i] = last.targetVelocity[i] - last.velocity[i];
             }
-            // Commanded minus measured wheel speed per module (m/s): slip or a weak module.
+            // Commanded minus measured wheel speed (m/s): slip or a weak module.
             Logger.recordOutput("Swerve/Modules/VelocityError", velocityError);
         }
-        // Each module's disagreement with the fitted motion over the last sample (m).
+        // Disagreement with the fitted motion over the last sample (m).
         Logger.recordOutput("Swerve/Modules/Slip", odometry.moduleSlip());
-        // Modules used by odometry in the last sample.
         Logger.recordOutput("Swerve/Odometry/ModulesUsed", odometry.modulesUsed());
-        // Measured robot-frame chassis velocity from the last sample: vx, vy (m/s), omega (rad/s).
-        // Compare with Swerve/Request/Velocity to tune lookahead and acceleration limits.
+        // Robot frame: vx, vy (m/s), omega (rad/s). Compare with Swerve/Request/Velocity.
         Logger.recordOutput("Swerve/Odometry/RobotVelocity", odometry.robotVelocity());
         Pose2d odometryPose =
                 new Pose2d(
                         odometry.x(),
                         odometry.y(),
                         org.wpilib.math.geometry.Rotation2d.fromRadians(odometry.heading()));
-        // Wheel-and-gyro odometry pose (field frame).
         Logger.recordOutput("Swerve/Odometry/Pose", odometryPose);
-        // The same pose tilted by the Pigeon's roll and pitch, for AdvantageScope's 3D field.
+        // Tilted by the Pigeon's roll and pitch, for AdvantageScope's 3D field.
         Logger.recordOutput("Swerve/Odometry/Pose3d", pose3d(odometryPose));
-        // RMS module disagreement over the last sample (m): slip or a bad module.
+        // RMS module disagreement over the last sample (m).
         Logger.recordOutput("Swerve/Odometry/Slip", odometry.slip());
-        // Heading came from the gyro (false: from the wheels).
+        // False: heading from the wheels.
         Logger.recordOutput("Swerve/Odometry/UsedGyro", odometry.usedGyro());
         String degraded = trust.degradedSummary(MODULE_NAMES);
         if (!degraded.equals(lastDegraded)) {
@@ -506,16 +470,15 @@ public final class Swerve implements Subsystem {
     }
 
     /**
-     * Lowers the top speed, acceleration, turn rate and turn acceleration for this cycle only (NaN
-     * keeps the configured value); call every loop while needed, e.g. while an elevator is raised.
-     * The lowest of several calls in one loop wins. Calls made in a command's execute (after this
-     * subsystem's update) apply from the next loop. Speed is clamped at 0; acceleration at 0.5
-     * m/s^2 so the robot can still slow down.
+     * Lowers the limits for this cycle only (NaN keeps the configured value); call every loop while
+     * needed, such as while an elevator is raised. The lowest call in a loop wins. Calls made in a
+     * command's execute apply from the next loop. Acceleration is clamped at 0.5 m/s^2 so the robot
+     * can still slow down.
      *
      * @param maxWheelVelocity m/s
      * @param maxDriveAcceleration m/s^2
-     * @param maxAngularVelocity turn rate, rad/s (clamped at 0)
-     * @param maxAngularAcceleration turn acceleration, rad/s^2 (clamped at 0.5 so it can stop)
+     * @param maxAngularVelocity rad/s
+     * @param maxAngularAcceleration rad/s^2 (clamped at 0.5 so it can stop)
      */
     public void limitDrive(
             double maxWheelVelocity,
@@ -536,13 +499,11 @@ public final class Swerve implements Subsystem {
     }
 
     /**
-     * Spins in place while scheduled and logs the measured wheel radius
-     * (Swerve/WheelRadius/Estimate); prints it when done. Run in utility mode on carpet, then copy
-     * the value into setting swerve/wheelRadius.
+     * Spins in place while scheduled, logs the wheel radius (Swerve/WheelRadius/Estimate) and
+     * prints it when done. Run on carpet, then copy it into setting swerve/wheelRadius.
      */
     public Command characterizeWheelRadius() {
         String name = "wheelRadius";
-        // No requirement: the wanted state, not the scheduler, settles who drives.
         return Commands.runEnd(
                         () -> state.request(State.WHEEL_RADIUS_CHARACTERIZATION, name),
                         () -> {
@@ -558,13 +519,11 @@ public final class Swerve implements Subsystem {
     }
 
     /**
-     * Drives robot-relative at this velocity until {@link #stopRobotRelative}. Call every loop: the
-     * newest call's velocity is used.
+     * Drives robot-relative until {@link #stopRobotRelative}. Call every loop; the newest wins.
      *
      * @param vx forward, m/s
      * @param vy left, m/s
      * @param omega counterclockwise, rad/s
-     * @param requester who asks, for the wanted-state log
      */
     public void driveRobotRelative(double vx, double vy, double omega, String requester) {
         robotVx = vx;
@@ -573,10 +532,7 @@ public final class Swerve implements Subsystem {
         state.request(State.ROBOT_VELOCITY, requester);
     }
 
-    /**
-     * Releases {@link #driveRobotRelative} at once; the swerve goes back to whoever else is asking,
-     * or its default state. Not calling {@link #driveRobotRelative} for a loop releases it too.
-     */
+    /** Releases {@link #driveRobotRelative}; not calling it for a loop releases it too. */
     public void stopRobotRelative(String requester) {
         robotVx = 0;
         robotVy = 0;
@@ -584,15 +540,15 @@ public final class Swerve implements Subsystem {
         state.release(requester);
     }
 
-    /** Ask for a state for this loop; call every loop it is wanted. See {@link WantedState}. */
+    /** Call every loop the state is wanted. See {@link WantedState}. */
     public void request(State s, String requester) {
         state.request(s, requester);
     }
 
     /**
-     * A command that asks for a state every loop while scheduled and releases it after. It does not
-     * require the swerve: holders overlap, the newest wins, and when it ends the swerve goes back
-     * to the one before it (X-lock let go mid-auto returns to the auto).
+     * Asks for a state every loop while scheduled, then releases it. It does not require the
+     * swerve: holders overlap, the newest wins, and when it ends the swerve goes back to the one
+     * before it.
      */
     public Command hold(State s, String name) {
         return Commands.runEnd(() -> state.request(s, name), () -> state.release(name))
@@ -604,18 +560,8 @@ public final class Swerve implements Subsystem {
         return fieldHeading.operatorForward();
     }
 
-    /**
-     * CTRE's {@code seedFieldCentric}: the way the robot faces now becomes "away from the driver",
-     * without moving the pose.
-     */
+    /** The way the robot faces now becomes "away from the driver", without moving the pose. */
     public void seedFieldCentric() {
         fieldHeading.seed();
-    }
-
-    public Pose2d odometryPose() {
-        return new Pose2d(
-                odometry.x(),
-                odometry.y(),
-                org.wpilib.math.geometry.Rotation2d.fromRadians(odometry.heading()));
     }
 }

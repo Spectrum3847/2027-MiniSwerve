@@ -106,10 +106,8 @@ class SwerveSimStepTest {
 
     /**
      * Commands the modules until {@code done} has held for {@link #HOLD} samples in a row, or for
-     * {@link #MOST} samples. Phoenix's simulator runs on the wall clock, so a busy machine (CI) is
-     * slower to settle; waiting for the result instead of a fixed time keeps the test about signs
-     * and inverts, not machine speed. A real sign mistake never settles and still fails the
-     * asserts.
+     * {@link #MOST} samples. Phoenix's simulator runs on the wall clock, so a busy machine (CI)
+     * settles slower; waiting on the result keeps the test about signs, not machine speed.
      */
     private static void settle(
             SwerveIOPhoenix io,

@@ -17,20 +17,18 @@ import org.wpilib.fields.Field;
 import org.wpilib.math.geometry.Transform3d;
 
 /**
- * SpectrumSim's {@link DesktopSim}, found by robot code through {@code ServiceLoader}
- * (META-INF/services). Runs everything on one {@link SimClock} with TalonFX models, so runs repeat.
+ * SpectrumSim's {@link DesktopSim}, found by robot code through {@code ServiceLoader}. Runs
+ * everything on one {@link SimClock} with TalonFX models, so runs repeat.
  *
  * <p>Environment: {@code SPECTRUM_SIM_SPEED} is a multiple of real time or {@code max} (default max
- * for a scripted run, else real time); {@code SPECTRUM_SIM_DEVICES=phoenix} runs the drivetrain on
+ * for a scripted run, else real time). {@code SPECTRUM_SIM_DEVICES=phoenix} runs the drivetrain on
  * Phoenix's own simulator on the wall clock instead (not repeatable). {@code SPECTRUM_SIM_FIELD} is
  * {@code empty} (default: the field's walls), {@code none} (open floor), or a season's field file
- * by name or path (walls, elements and bumps, e.g. {@code 2026-rebuilt}; see {@link FieldMap});
- * {@code SPECTRUM_SIM_START} is the robot's start on the field, {@code x,y,degrees} (default {@code
- * 2,2,0}: near the blue wall, clear of the walls for the scripted drives). {@code
- * SPECTRUM_SIM_ROBOTS} adds other robots, separated by {@code ;}: {@code parked:x,y,deg}, {@code
- * shuttle:x1,y1,x2,y2,speed} (drives back and forth), {@code defender:x,y,speed} (chases and pushes
- * ours; starts facing -x, toward the blue wall). Each is a 60 kg robot with 0.9 m square bumpers
- * and 1.1 tire friction.
+ * by name or path (e.g. {@code 2026-rebuilt}; see {@link FieldMap}). {@code SPECTRUM_SIM_START} is
+ * the robot's start, {@code x,y,degrees} (default {@code 2,2,0}). {@code SPECTRUM_SIM_ROBOTS} adds
+ * other robots, separated by {@code ;}: {@code parked:x,y,deg}, {@code shuttle:x1,y1,x2,y2,speed}
+ * (drives back and forth), {@code defender:x,y,speed} (chases and pushes ours; starts facing -x).
+ * Each is a 60 kg robot with 0.9 m square bumpers and 1.1 tire friction.
  */
 public final class SpectrumDesktopSim implements DesktopSim {
     private SimClock clock;
@@ -39,7 +37,7 @@ public final class SpectrumDesktopSim implements DesktopSim {
     @Override
     public void init(boolean scripted) {
         if (phoenixDevices()) {
-            return; // Phoenix's simulator runs on the wall clock; no sim clock.
+            return; // Phoenix's simulator runs on the wall clock, so no sim clock.
         }
         String speed = System.getenv("SPECTRUM_SIM_SPEED");
         if (speed == null || speed.isBlank()) {
@@ -95,7 +93,6 @@ public final class SpectrumDesktopSim implements DesktopSim {
         if ("none".equals(field)) {
             return null;
         }
-        // empty (default): the four walls; else a season's field file (walls, elements, bumps).
         FieldMap map =
                 field == null || field.isBlank() || "empty".equals(field)
                         ? null
@@ -114,7 +111,7 @@ public final class SpectrumDesktopSim implements DesktopSim {
                 s[i] = Double.parseDouble(p[i].trim());
             }
         }
-        // The default start too: a small field file may not reach (2, 2).
+        // The default start too, since a small field file may not reach (2, 2).
         checkOnField(
                 s[0],
                 s[1],
@@ -186,7 +183,7 @@ public final class SpectrumDesktopSim implements DesktopSim {
     @Override
     public boolean cameras(Field field, String[] names, Transform3d[] robotToCamera) {
         if (clock == null || physics == null) {
-            return false; // Phoenix's simulator on the wall clock: no repeatable cameras
+            return false; // Phoenix's simulator on the wall clock, so no repeatable cameras
         }
         SwervePhysicsSim truth = physics;
         for (int i = 0; i < names.length; i++) {

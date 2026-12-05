@@ -40,8 +40,7 @@ public final class SwervePhoenixConfigs {
         c.Feedback.RotorToSensorRatio = cfg.steerRatio();
         c.Feedback.SensorToMechanismRatio = 1.0;
         c.ClosedLoopGeneral.ContinuousWrap = true;
-        // Used only when steering with MotionMagicExpo; cruise velocity 0 means "as fast as kV
-        // allows".
+        // MotionMagicExpo only; cruise velocity 0 is as fast as kV allows.
         c.MotionMagic.MotionMagicCruiseVelocity = 0;
         c.MotionMagic.MotionMagicExpo_kV = cfg.steerExpoKv();
         c.MotionMagic.MotionMagicExpo_kA = cfg.steerExpoKa();
@@ -64,7 +63,6 @@ public final class SwervePhoenixConfigs {
                         ? InvertedValue.Clockwise_Positive
                         : InvertedValue.CounterClockwise_Positive;
         c.MotorOutput.NeutralMode = brake ? NeutralModeValue.Brake : NeutralModeValue.Coast;
-        // Position and velocity in wheel rotations.
         c.Feedback.SensorToMechanismRatio = cfg.driveRatio();
         c.CurrentLimits.StatorCurrentLimit = cfg.driveStatorCurrentLimit();
         c.CurrentLimits.StatorCurrentLimitEnable = true;
@@ -90,9 +88,8 @@ public final class SwervePhoenixConfigs {
     }
 
     /**
-     * Sets every signal's update rate and turns the rest off. Not saved on the devices: a device
-     * that reboots (a connector wiggle, a brown-out) comes back with default rates, so this runs
-     * again whenever one resets. Blocking: boot, or the Phoenix background thread.
+     * Sets every signal's update rate and turns the rest off. Not saved on the devices, so it runs
+     * again whenever one reboots. Blocking: boot, or the Phoenix background thread.
      */
     static com.ctre.phoenix6.StatusCode signals(
             double hz,
@@ -107,8 +104,7 @@ public final class SwervePhoenixConfigs {
             com.ctre.phoenix6.hardware.Pigeon2 pigeon) {
         int n = drive.length;
         var code = com.ctre.phoenix6.BaseStatusSignal.setUpdateFrequencyForAll(hz, fast);
-        // The steer motors' FusedCANcoder feedback reads these frames: keep them on, or
-        // optimizeBusUtilization below turns them off and the steer loop runs blind.
+        // Fused feedback reads these frames: keep them on or optimizeBusUtilization drops them.
         for (int i = 0; i < n; i++) {
             var c =
                     com.ctre.phoenix6.BaseStatusSignal.setUpdateFrequencyForAll(
@@ -118,13 +114,12 @@ public final class SwervePhoenixConfigs {
         var c = com.ctre.phoenix6.BaseStatusSignal.setUpdateFrequencyForAll(10, slow);
         code = code.isOK() ? c : code;
         if (diagnosticHz > 0) {
-            // Logged only (motor currents and voltage, the accelerometer): nothing waits on them.
+            // Logged only: nothing waits on them.
             c =
                     com.ctre.phoenix6.BaseStatusSignal.setUpdateFrequencyForAll(
                             diagnosticHz, diagnostic);
             code = code.isOK() ? c : code;
         }
-        // Everything else off the bus: only what we read is sent.
         for (int i = 0; i < n; i++) {
             drive[i].optimizeBusUtilization();
             steer[i].optimizeBusUtilization();

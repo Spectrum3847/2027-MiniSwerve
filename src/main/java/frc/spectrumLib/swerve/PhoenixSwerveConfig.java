@@ -2,8 +2,7 @@ package frc.spectrumLib.swerve;
 
 /**
  * Everything {@link SwerveIOPhoenix} needs to build a drivetrain of TalonFX drive and steer motors,
- * CANcoders and a Pigeon 2. Arrays are per module, FL FR BL BR. Units in each name's javadoc;
- * Phoenix's own config names are used where they exist.
+ * CANcoders and a Pigeon 2. Arrays are per module, FL FR BL BR.
  *
  * @param canBus Phoenix CAN bus name ("" for the controller's built-in bus)
  * @param pigeonId Pigeon 2 CAN ID
@@ -23,18 +22,16 @@ package frc.spectrumLib.swerve;
  * @param steer steer Slot0 gains, in the units of {@code steerVoltage}'s output type (V or A)
  * @param signalHz update rate of the signals the swerve thread reads
  * @param pigeonMountPose Pigeon 2 MountPoseYaw, MountPosePitch, MountPoseRoll (deg)
- * @param steerMotionMagicExpo steer with MotionMagicExpoTorqueCurrentFOC (smooth profile) instead
- *     of PositionTorqueCurrentFOC
- * @param steerExpoKv MotionMagicExpo_kV for steer (V per module rps); CTRE uses 0.12 * steerRatio
- * @param steerExpoKa MotionMagicExpo_kA for steer (V per module rps/s); CTRE uses 1.2 / steerRatio
+ * @param steerMotionMagicExpo steer with MotionMagicExpo (smooth profile) instead of Position
+ * @param steerExpoKv MotionMagicExpo_kV for steer (V per module rps)
+ * @param steerExpoKa MotionMagicExpo_kA for steer (V per module rps/s)
  * @param driveKt drive motor torque constant (N m per A), for wheel force feedforward
  * @param allowTimesync use Phoenix timesync when the bus is a CANivore (needs Pro devices)
- * @param steerVoltage steer closed-loop output is Voltage (PositionVoltage with FOC), as CTRE's
- *     generated swerve defaults to; false is TorqueCurrentFOC
+ * @param steerVoltage steer closed-loop output is Voltage (with FOC); false is TorqueCurrentFOC
  * @param driveSupplyCurrentLimit drive supply (battery-side) current limit (A); 0 for none
  * @param steerSupplyCurrentLimit steer supply (battery-side) current limit (A); 0 for none
- * @param encoderSignalHz update rate of the CANcoder position and velocity frames the steer motors
- *     fuse (Hz); can be above {@code signalHz}, as CTRE's CANivore template runs them
+ * @param encoderSignalHz update rate of the CANcoder frames the steer motors fuse (Hz); can be
+ *     above {@code signalHz}
  * @param steerFeedback how each steer motor reads its CANcoder, a CTRE FeedbackSensorSource name:
  *     "FusedCANcoder", "SyncCANcoder" or "RemoteCANcoder" (anything else is FusedCANcoder)
  */
@@ -69,7 +66,7 @@ public record PhoenixSwerveConfig(
         String steerFeedback,
         double diagnosticSignalHz) {
 
-    /** The same, with the CANcoder frames at {@code signalHz} and fused into the steer motors. */
+    /** CANcoder frames at {@code signalHz}, fused into the steer motors. */
     public PhoenixSwerveConfig(
             String canBus,
             int pigeonId,
@@ -129,7 +126,6 @@ public record PhoenixSwerveConfig(
                 0);
     }
 
-    /** Phoenix Slot0 gains: kP, kI, kD, kS, kV, kA. */
     public record Gains(double kP, double kI, double kD, double kS, double kV, double kA) {}
 
     public int modules() {

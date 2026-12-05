@@ -18,7 +18,7 @@ sideways there. With the wheels toed against each other the robot turns, in prop
 Only A and B can be seen this way, not each wheel alone, so the trim printed is the smallest one
 that cancels them: FL (A+B)/4, FR (A-B)/4, BL (-A+B)/4, BR (-A-B)/4, divided by RESPONSE.
 
-Direction (verified on MiniSwerve, 2026-11-19: 18 deg/s of drift fell to 8 deg/s, overshooting):
+Direction:
   - magnetOffset is added to the CANcoder's reading, so RAISING a module's offset makes the code
     believe the wheel is further counterclockwise, and the wheel ends up further CLOCKWISE (seen
     from above) for the same command.
@@ -26,9 +26,8 @@ Direction (verified on MiniSwerve, 2026-11-19: 18 deg/s of drift fell to 8 deg/s
     back ones. Robot turns counterclockwise while driving LEFT (B > 0): raise the left offsets,
     lower the right ones.
 
-What this cannot see: all four wheels off the same way (the robot crabs), and the diagonal pattern
-(FL and BR one way, FR and BL the other), which scrubs without turning the robot. A straightedge
-you trust across both wheels of a side is still the real alignment.
+Cannot see: all four wheels off the same way (crab), or the diagonal pattern (FL and BR one way,
+FR and BL the other), which scrubs without turning the robot.
 """
 
 import bisect
@@ -37,8 +36,7 @@ import sys
 
 from wpilog_read import read_wpilog, series
 
-# How much more the robot really turned than the formula above predicts, measured on MiniSwerve:
-# a trim sized for A = 9.6 deg moved the measured A by 13.2 deg (1.38), and B by 1.47.
+# The robot turns about 1.4x more than the formula predicts (measured on MiniSwerve).
 RESPONSE = 1.4
 
 MIN_SPEED = 2.0  # m/s

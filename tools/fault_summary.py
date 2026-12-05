@@ -1,6 +1,5 @@
-"""Summarises a fault-scenario sim log (MINISWERVE_SIM_SCRIPT=faults): per script step, which
-devices were faulted, each module's mode, how far the true robot moved (it must keep driving), and
-odometry error. Ends with whether every module recovered to NORMAL.
+"""Per step of a faults sim log (MINISWERVE_SIM_SCRIPT=faults): faulted devices, module modes,
+distance moved, odometry error, and whether every module ended NORMAL.
 
     python tools/fault_summary.py logs/<log>.wpilog
 """

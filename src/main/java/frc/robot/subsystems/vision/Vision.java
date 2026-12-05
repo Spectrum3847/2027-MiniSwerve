@@ -11,10 +11,9 @@ import org.wpilib.math.geometry.Transform3d;
 import org.wpilib.system.Timer;
 
 /**
- * The robot's cameras: each loop, every frame each camera sent ({@link VisionFrame}, from the
- * coprocessor or the desktop sim), logged as raw inputs, decoded, checked and handed to the pose
- * estimator ({@link #forEachFrame}). A camera that stops sending raises an alert and drops out; the
- * robot keeps driving on odometry and the other cameras.
+ * The robot's cameras: logs each loop's raw frames, decodes and checks them, and hands them to the
+ * pose estimator ({@link #forEachFrame}). A camera that stops sending raises an alert and drops
+ * out; the robot keeps driving on odometry and the other cameras.
  *
  * <p>Index: constructor | {@link #periodic} | {@link #forEachFrame} | health
  */
@@ -22,10 +21,7 @@ public final class Vision {
     /** A camera counts as gone after this long without a frame (s). */
     private static final double STALE_SECONDS = 0.5;
 
-    /**
-     * Frames kept per camera per loop: as many as the NetworkTables queue holds, so every frame
-     * that arrives is used. (More than this in one loop cannot arrive.)
-     */
+    /** Frames kept per camera per loop: the NetworkTables queue size, so none is lost. */
     private static final int FRAMES_PER_LOOP = VisionIONetworkTables.QUEUE;
 
     private final VisionSettings.Camera[] cameras;
@@ -50,15 +46,11 @@ public final class Vision {
     private final String[] tagsKey;
     private final String[] restartsKey;
 
-    /**
-     * A sequence number this far below the last one means the camera's process restarted (its
-     * counter began again), not a late frame.
-     */
+    /** A sequence this far below the last means the camera restarted, not a late frame. */
     private static final long RESTART_JUMP = 50;
 
     private boolean expectFrames = true;
 
-    /** Receives one decoded frame: camera index, its mount, the frame. */
     public interface FrameConsumer {
         void accept(int camera, Transform3d robotToCamera, VisionFrame frame);
     }
@@ -110,29 +102,21 @@ public final class Vision {
         }
     }
 
-    /**
-     * Whether frames should be arriving: false in a sim with no simulated cameras, so a silent
-     * camera is not an alert there.
-     */
+    /** False in a sim with no simulated cameras, so a silent camera is not an alert. */
     public void expectFrames(boolean expect) {
         expectFrames = expect;
     }
 
-    /** Camera names, in the order {@link #forEachFrame} numbers them. */
+    /** In the order {@link #forEachFrame} numbers cameras. */
     public String[] names() {
         return inputs.cameras.clone();
-    }
-
-    /** Each camera's mount on the robot (from Robot Settings at boot). */
-    public Transform3d mount(int camera) {
-        return mounts[camera];
     }
 
     /** Main loop, before the pose estimator: read, log and decode this loop's frames. */
     public void periodic() {
         io.updateInputs(inputs);
         Logger.processInputs("Vision", inputs);
-        // The robot clock as AdvantageKit replays it (not the HAL clock, which replay does not).
+        // Robot clock, not the HAL clock: replay does not replay the latter.
         double now = Timer.getTimestamp();
         for (int i = 0; i < cameras.length; i++) {
             decoded[i] = 0;
@@ -148,8 +132,7 @@ public final class Vision {
                 }
                 offset += used;
                 if (f.sequence < lastSequence[i] - RESTART_JUMP) {
-                    // The camera restarted and counts from the start again: count gaps from
-                    // here, or every drop would hide until the new count passed the old one.
+                    // Restart gaps from here, or drops hide until the new count passes the old.
                     restarts[i]++;
                     lastSequence[i] = -1;
                 }
@@ -169,19 +152,16 @@ public final class Vision {
         boolean enabled = cameras[i].enabled().get();
         boolean stale = now - lastFrameSeconds[i] > STALE_SECONDS;
         staleAlerts[i].set(enabled && stale && expectFrames);
-        // The camera is enabled and sent a frame within the last 0.5 s.
         Logger.recordOutput(connectedKey[i], enabled && !stale);
-        // Frames skipped by the camera's own counter, since boot.
+        // Since boot: frames skipped by the camera's own counter.
         Logger.recordOutput(droppedKey[i], dropped[i]);
-        // Frames that could not be decoded (wrong version or cut short), since boot.
+        // Since boot: wrong version or cut short.
         Logger.recordOutput(badKey[i], badFrames[i]);
-        // Times the camera's frame counter started over (its process restarted), since boot.
         Logger.recordOutput(restartsKey[i], restarts[i]);
         if (decoded[i] > 0) {
             VisionFrame last = frames[i][decoded[i] - 1];
-            // Newest frame's age when the loop read it: exposure to robot code (ms).
+            // Newest frame's age at read: exposure to robot code (ms).
             Logger.recordOutput(latencyKey[i], (now * 1e9 - last.captureNanos) * 1e-6);
-            // Tags in the newest frame.
             Logger.recordOutput(tagsKey[i], last.count);
         }
     }

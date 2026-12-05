@@ -4,15 +4,9 @@
     ./gradlew simReplay -Pin=build/simreal/x.csv -Pout=build/simreal/x_sim.csv
     python tools/sim_vs_real.py build/simreal/x.csv build/simreal/x_sim.csv
 
-For each measure it prints real, sim and the gap, so a physics change can be judged by whether the
-gaps shrink:
-  - wheel speed: how far measured speed is from the command (RMS), and sim vs real (RMS)
-  - steer: settle time to within 2 degrees and overshoot after each 30+ degree command step
-  - speed rise: time from a sprint command (0 to 3+ m/s) to 90% of it
-  - acceleration: 50/90/99th percentile of horizontal acceleration (g), from the Pigeon (real)
-    against velocity differences (sim), and from wheel velocities on both, which compares like
-    with like
-  - current: share of time a drive motor is near its 80 A limit
+Prints real, sim and the gap for: wheel speed error (RMS), steer settle time (2 deg) and
+overshoot after 30+ degree steps, speed rise to 90% of a 3+ m/s sprint, acceleration percentiles
+(Pigeon and wheel-derived), and share of time a drive motor is near its 80 A limit.
 """
 
 import csv
@@ -78,7 +72,6 @@ def steer_steps(real, sim):
             if step < math.radians(30):
                 continue
             target = ta[k]
-            # Held for at least 0.3 s.
             hold = [j for j in range(k, len(t)) if t[j] - t[k] <= 0.3]
             if any(axis_err(ta[j], target) > math.radians(2) for j in hold):
                 continue
@@ -121,7 +114,6 @@ def speed_rises(real, sim):
                         if abs(src[key][j]) >= goal:
                             out[name].append(times[j] - t[k])
                             break
-                # Skip ahead past this sprint.
                 while k < len(t) and abs(mv[k]) < goal:
                     k += 1
             k += 1
@@ -138,7 +130,6 @@ def main(real_path, sim_path):
         gap = b - a if not (math.isnan(a) or math.isnan(b)) else float("nan")
         print("%-34s %10s %10s %10s" % (name, fmt % a, fmt % b, fmt % gap))
 
-    # Wheel speed against the command, and sim against real.
     track_real, track_sim, sim_real = [], [], []
     for k, tm in enumerate(t):
         for m in range(4):
@@ -169,15 +160,13 @@ def main(real_path, sim_path):
          1000 * statistics.median(rises["sim"] or [float("nan")]), "%.0f")
     print("%-34s %10d %10d" % ("sprints scored", len(rises["real"]), len(rises["sim"])))
 
-    # Both smoothed the same way (50 ms moving average): the Pigeon filters its accelerometer,
-    # and the sim's is a raw velocity difference, so unsmoothed medians are not comparable.
+    # Smoothed both ways: the Pigeon filters its accelerometer, the sim's is a raw difference.
     ar = [math.hypot(x, y) for x, y in zip(smooth(real["ax"]), smooth(real["ay"]))]
     asim = [math.hypot(x, y) for x, y in zip(smooth(sim["sax"]), smooth(sim["say"]))]
     for p in (50, 90, 99):
         line("accel p%d (g)" % p, pct(ar, p), pct(asim, p))
 
-    # Like with like: chassis velocity as the mean of the four wheel vectors (exact for a square
-    # layout, rotation cancels), differenced and smoothed the same way on both.
+    # Chassis velocity as the mean of the four wheel vectors (exact for a square layout).
     def wheel_accel(src, vkey, akey):
         ts = src["t"]
         vx = [sum(src[vkey % m][k] * math.cos(src[akey % m][k]) for m in range(4)) / 4 for k in range(len(ts))]

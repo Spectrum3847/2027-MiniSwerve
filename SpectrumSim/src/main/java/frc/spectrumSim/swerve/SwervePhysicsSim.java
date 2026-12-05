@@ -8,31 +8,23 @@ import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
 
 /**
- * Desktop physics for the drivetrain. The simulated devices ({@link SwerveSimDevices}: our TalonFX
- * models on the sim clock, or Phoenix's own simulator) run the motors' closed loops; this reads the
- * current each motor asks for, turns it into motion with a DC motor model (current limited by
- * back-EMF and battery), and writes the motion back into the simulated motors, CANcoders and gyro.
+ * Desktop physics for the drivetrain. The simulated devices ({@link SwerveSimDevices}) run the
+ * motors' closed loops; this reads the current each motor asks for, turns it into motion with a DC
+ * motor model (limited by back-EMF and battery), and writes the motion back to the simulated
+ * motors, CANcoders and gyro.
  *
- * <p>The robot is one rigid body. Each wheel pushes along its direction with its motor's torque and
- * grips sideways with tire friction (both limited by friction on carpet); those forces move the
- * robot, and each wheel rolls with the robot's motion at that wheel. So a dead or coasting wheel
- * rolls along, and a wheel pointed the wrong way scrubs and fights the others, as on a real robot.
- *
- * <p>Each wheel spins on its own (motor and rotor through the gearing, plus the wheel), tied to the
- * ground only by the tire: tire force follows a grip curve of slip speed (peak at a few cm/s,
- * dropping to sliding friction past it), along and across the wheel, in one friction circle. So
- * wheels spin when the motor gives more than the tire holds, encoders see the spin, and odometry
- * drifts as on a real robot. A rebooted device also keeps its sim rotor position (a real TalonFX
- * restarts its rotor count; steering is safe because it fuses the CANcoder).
+ * <p>The robot is one rigid body. Each wheel spins on its own (rotor through the gearing, plus the
+ * wheel), tied to the ground only by the tire ({@link Tire}), in proportion to its load ({@link
+ * WheelLoads}, set by {@link #setCogHeight}). So a dead wheel rolls along, a wheel pointed the
+ * wrong way scrubs, wheels spin when the motor gives more than the tire holds, and odometry drifts
+ * as on a real robot. A rebooted device keeps its sim rotor position (a real TalonFX restarts its
+ * rotor count; steering is safe because it fuses the CANcoder).
  *
  * <p>Stepped by the sim clock (or its own thread with Phoenix's simulator). The true pose is
- * published for the main loop to log as sim truth; robot logic must never read it.
- *
- * <p>Weight shifts between wheels as the robot accelerates ({@link WheelLoads}, set by {@link
- * #setCogHeight}); each tire ({@link Tire}) grips in proportion to its load.
+ * published for the main loop to log as sim truth. Robot logic must never read it.
  *
  * <p>Over 400 lines on purpose: one integration step touches every wheel, the body and the battery
- * together; the tire ({@link Tire}) and weight transfer ({@link WheelLoads}) are already apart.
+ * together.
  *
  * <p>Index: {@link #attach} | {@link #setArena} | {@link #step} | {@link #collide} | {@link
  * #stepSteer} | truth getters
@@ -41,19 +33,12 @@ public final class SwervePhysicsSim {
     /** Battery open-circuit voltage (V), a charged battery. */
     private double batteryOpenVolts = 12.7;
 
-    /**
-     * Open-circuit voltage lost per amp-hour drawn: FM's TXMAN1 matches lost 0.6 to 1.6 V on about
-     * 1.1 Ah each (open-circuit from voltage plus 0.012 ohm times current, first vs last 10 s).
-     */
+    /** Open-circuit voltage lost per amp-hour drawn, fitted to FM's TXMAN1 matches. */
     private static final double VOLTS_PER_AMP_HOUR = 0.8;
 
-    /** Charge drawn from the battery so far (Ah). */
     private volatile double chargeUsedAh;
 
-    /**
-     * Battery internal plus wiring resistance (ohm); voltage sags by this times total current.
-     * Fitted from FM's 13 TXMAN1 matches (tools/battery_fit.py): 0.011 to 0.014, median 0.012.
-     */
+    /** Battery plus wiring resistance (ohm), fitted to FM's matches (tools/battery_fit.py). */
     private double batteryResistance = 0.012;
 
     /** Battery voltage forced from outside (a real log's), or NaN to use the battery model. */
@@ -65,7 +50,7 @@ public final class SwervePhysicsSim {
     /** Lever arm of the tire contact patch against turning in place (m): sets steer scrub. */
     private static final double SCRUB_ARM = 0.012;
 
-    /** Battery voltage now (V), sagged by last step's total current. */
+    /** Battery voltage (V), sagged by last step's total current. */
     private volatile double batteryVolts = 12.7;
 
     private double supplyAmps;
@@ -77,7 +62,7 @@ public final class SwervePhysicsSim {
     private double gearDrag = 0.1;
 
     /**
-     * Sets drive gearing losses, fitted from real logs (see tools/sim_vs_real.py).
+     * Drive gearing losses, fitted from real logs (tools/sim_vs_real.py).
      *
      * @param efficiency share of motor torque reaching the wheel, 0 to 1
      * @param dragNm constant drag at the wheel while turning (N m)
@@ -87,24 +72,11 @@ public final class SwervePhysicsSim {
         gearDrag = dragNm;
     }
 
-    /**
-     * Sets the battery model.
-     *
-     * @param openVolts open-circuit voltage (V)
-     * @param ohms internal plus wiring resistance
-     */
-    public synchronized void setBattery(double openVolts, double ohms) {
-        batteryOpenVolts = openVolts;
-        batteryResistance = ohms;
-        chargeUsedAh = 0; // a fresh battery
-    }
-
     /** Uses this battery voltage instead of the model (a real log's), or NaN for the model. */
     public synchronized void setBatteryOverride(double volts) {
         batteryOverride = volts;
     }
 
-    /** Turning inertia as a share of mass times module radius squared (default 0.6). */
     public synchronized void setInertiaFactor(double factor) {
         inertiaFactor = factor;
     }
@@ -134,7 +106,7 @@ public final class SwervePhysicsSim {
         body.width = width;
     }
 
-    /** Center of gravity above the floor (m); sets weight transfer. */
+    /** Center of gravity above the floor (m). */
     private double cogHeight = 0.152;
 
     /** Net tire force over mass last step (m/s^2, robot frame): what shifts the wheel loads. */
@@ -144,22 +116,18 @@ public final class SwervePhysicsSim {
 
     private final WheelLoads loads;
 
-    /** The floor under the wheels: tilt, height, gravity along a ramp. */
     private final TerrainContact terrainContact;
 
     /** Height, roll, pitch as of the last step, for the main thread. */
     private final double[] tiltSnapshot = new double[3];
 
-    /**
-     * Sets the center of gravity's height (m), for weight transfer: a high one unloads the front
-     * wheels under hard acceleration, loses grip, and lifts wheels when it would tip.
-     */
+    /** Center of gravity height (m), for weight transfer. */
     public synchronized void setCogHeight(double meters) {
         cogHeight = meters;
     }
 
-    /** Wheel rolling drag. */
-    private static final double ROLLING_DRAG = 0.5; // N per m/s along the wheel
+    /** Wheel rolling drag (N per m/s along the wheel). */
+    private static final double ROLLING_DRAG = 0.5;
 
     private final MotorModel driveMotor;
     private final MotorModel steerMotor;
@@ -193,14 +161,6 @@ public final class SwervePhysicsSim {
     private volatile double truthY;
     private volatile double truthHeading;
 
-    /**
-     * @param driveMotor drive motor model
-     * @param steerMotor steer motor model
-     * @param robotMassKg robot weight ready to play (kg)
-     * @param tireFriction tire-to-carpet friction coefficient
-     * @param mx module x positions (m)
-     * @param my module y positions (m)
-     */
     public SwervePhysicsSim(
             MotorModel driveMotor,
             MotorModel steerMotor,
@@ -226,7 +186,6 @@ public final class SwervePhysicsSim {
         liftSnapshot = new boolean[mx.length];
     }
 
-    /** Called by the IO once its simulated devices exist. */
     void attach(PhoenixSwerveConfig cfg, SwerveSimDevices devices) {
         this.cfg = cfg;
         this.devices = devices;
@@ -251,7 +210,7 @@ public final class SwervePhysicsSim {
 
     /**
      * Runs the physics on its own daemon thread at {@code hz}, stepping by the measured wall time
-     * (at most 20 ms per step). Call once, after {@link #attach}.
+     * (at most 20 ms). Call once, after {@link #attach}.
      */
     void start(double hz) {
         running = true;
@@ -268,14 +227,13 @@ public final class SwervePhysicsSim {
                                     java.util.concurrent.locks.LockSupport.parkNanos(next - now);
                                 }
                                 if (now - next > 20 * period) {
-                                    next = now; // fell far behind: restart the schedule
+                                    next = now; // fell far behind, so restart the schedule
                                 }
                                 double dt = Math.min(0.02, (now - last) * 1e-9);
                                 last = now;
                                 synchronized (this) {
                                     step(dt);
                                 }
-                                steps.incrementAndGet();
                             }
                         },
                         "SwervePhysicsSim");
@@ -283,11 +241,11 @@ public final class SwervePhysicsSim {
         t.start();
     }
 
-    /** Keeps a loop on a fixed 1/hz schedule; parkNanos can wake early on Windows. */
+    /** Keeps a loop on a fixed 1/hz schedule. parkNanos can wake early on Windows. */
     void waitForNextPeriod(long startNanos, double hz) {
         long periodNanos = (long) (1e9 / hz);
         if (nextDeadlineNanos == 0 || startNanos - nextDeadlineNanos > periodNanos) {
-            nextDeadlineNanos = startNanos; // first cycle, or fell far behind: restart the schedule
+            nextDeadlineNanos = startNanos; // first cycle, or far behind, so restart the schedule
         }
         nextDeadlineNanos += periodNanos;
         long remaining;
@@ -299,10 +257,7 @@ public final class SwervePhysicsSim {
     /** Longest single physics step (s): a late wake-up is split into steps no longer than this. */
     private static final double MAX_STEP = 0.001;
 
-    /**
-     * Advances the physics by {@code dt} seconds and writes the result to the sim devices. A long
-     * {@code dt} (a GC pause, a late wake-up) runs as several short steps so the tire stays stable.
-     */
+    /** A long {@code dt} (GC pause, late wake-up) runs as short steps, for tire stability. */
     void step(double dt) {
         int parts = (int) Math.ceil(dt / MAX_STEP - 1e-9);
         for (int k = 0; k < parts; k++) {
@@ -318,14 +273,11 @@ public final class SwervePhysicsSim {
         int n = steerAngle.length;
         double r = wheelRadius();
         double g2 = cfg.driveRatio() * cfg.driveRatio();
-        // The wheel spins on its own: the drive rotor's inertia, through the gearing, and the
-        // wheel's own. The tire, not a rolling constraint, ties it to the ground.
+        // Drive rotor inertia through the gearing, plus the wheel's own.
         double wheelInertia = driveMotor.rotorInertia() * g2 + WHEEL_INERTIA;
         double inertiaEff = robotInertia();
-        // The floor under the wheels: on a ramp, gravity pulls the robot downhill, the tires press
-        // into the floor with less than the full weight, and each wheel rolls the floor's length
-        // (longer than the ground it covers). Weight transfer follows the tire forces only:
-        // gravity acts at the center of gravity, no moment.
+        // On a ramp gravity pulls the robot downhill, tires press with less than the full weight,
+        // and each wheel rolls the floor's length. Weight transfer follows tire forces only.
         boolean onTerrain = arena != null && arena.terrain().bumps() > 0;
         double gax = 0, gay = 0, roll = 0, pitch = 0, z = 0, normal = 1;
         if (onTerrain) {
@@ -342,17 +294,14 @@ public final class SwervePhysicsSim {
             z = terrainContact.height();
             normal = terrainContact.normalShare();
         }
-        // Each tire grips in proportion to its share of the weight, which shifts as the robot
-        // accelerates (last step's acceleration: the loads lag it by one step).
+        // Loads use last step's acceleration, so they lag one step.
         loads.update(robotMassKg, cogHeight, lastAx, lastAy, normal);
         double gripMax = 0;
         for (int i = 0; i < n; i++) {
             gripMax = Math.max(gripMax, tireFriction * loads.load(i));
         }
-        // Below peak slip the tire is a stiff damper on the light wheel (grip / PEAK_SLIP per m/s
-        // against about J / r^2 of mass). Explicit steps are stable only while dt * k * r^2 / J
-        // stays well under 2, so the wheel takes as many sub-steps as the most loaded wheel needs,
-        // with the robot's speed held for the step.
+        // Below peak slip the tire is a stiff damper on the light wheel. Explicit steps stay stable
+        // only while dt * k * r^2 / J is well under 2, so sub-step for the most loaded wheel.
         int wheelSteps =
                 Math.max(
                         1,
@@ -371,15 +320,13 @@ public final class SwervePhysicsSim {
         for (int i = 0; i < n; i++) {
             double cvx0 = vx - omega * my[i];
             double cvy0 = vy + omega * mx[i];
-            double grip = tireFriction * loads.load(i); // most force this tire can give now
+            double grip = tireFriction * loads.load(i);
             stepSteer(i, dt, Math.hypot(cvx0, cvy0), grip);
             double c = Math.cos(steerAngle[i]);
             double sn = Math.sin(steerAngle[i]);
-            // The robot's velocity at this wheel, along and across the wheel.
             double cvx = vx - omega * my[i];
             double cvy = vy + omega * mx[i];
-            // Along the wheel, the tire covers the floor's length: more than the footprint on a
-            // slope.
+            // The tire covers the floor's length: more than the footprint on a slope.
             double stretch = onTerrain ? terrainContact.stretch(i, c, sn) : 1;
             double along = (cvx * c + cvy * sn) * stretch;
             double across = -cvx * sn + cvy * c;
@@ -397,18 +344,11 @@ public final class SwervePhysicsSim {
             supplyAmps +=
                     Math.max(0, driveMotor.supplyCurrent(amps, driveMotorOmega, batteryVolts));
             driveAmps[i] = amps;
-            // Tire force from slip: the wheel surface's speed against the ground's, along the
-            // wheel,
-            // and the ground's sideways speed. Both follow the grip curve and share one friction
-            // circle. A wheel spinning faster than the ground pushes the robot (up to grip) and
-            // spins up when the motor gives more than the tire holds.
-            // The wheel: motor torque through lossy gearing, less what the tire pushes back.
+            // Slip is the wheel surface's speed against the ground's, along and across the wheel.
             double motorTorque = gearOutput(driveMotor.kT() * amps * cfg.driveRatio(), i);
             double push = 0, side = 0;
             for (int k = 0; k < wheelSteps; k++) {
                 double slipAlong = wheelOmega[i] * r - along;
-                // One slip vector, one force against it: its size from the grip curve of the
-                // total slip, its direction the slip's.
                 double slip = Math.hypot(slipAlong, across);
                 double perSlip = slip > 1e-9 ? grip * Tire.gripCurve(slip) / slip : 0;
                 double p = perSlip * slipAlong;
@@ -437,7 +377,6 @@ public final class SwervePhysicsSim {
                     !dead(encoderName[i]));
         }
         chargeUsedAh += supplyAmps * dt / 3600;
-        // The battery sags under everything drawn this step (drive and steer).
         batteryVolts =
                 Double.isNaN(batteryOverride)
                         ? Math.max(
@@ -454,7 +393,7 @@ public final class SwervePhysicsSim {
                 liftSnapshot[i] = loads.lifted(i);
             }
         }
-        // Rigid body in the robot frame (the frame turns with the robot).
+        // Robot frame, which turns with the robot.
         vx += (fx / robotMassKg + gax + omega * vy) * dt;
         vy += (fy / robotMassKg + gay - omega * vx) * dt;
         omega += torque / inertiaEff * dt;
@@ -468,8 +407,8 @@ public final class SwervePhysicsSim {
             collide(inertiaEff, dt);
         }
         if (onTerrain) {
-            // Tilt at the step's final pose (after collisions), so the published pose, the gyro
-            // and the cameras agree; gravity above used the tilt at the step's start.
+            // Tilt at the final pose (after collisions) so pose, gyro and cameras agree; gravity
+            // above used the tilt at the step start.
             double c0 = Math.cos(arena.startHeading), s0 = Math.sin(arena.startHeading);
             terrainContact.update(
                     arena.terrain(),
@@ -494,9 +433,8 @@ public final class SwervePhysicsSim {
     }
 
     /**
-     * Bumpers against the field: the true pose (which starts at 0, 0, 0) placed on the field at the
-     * arena's start pose, pushed out of walls and elements, and the contact impulses taken out of
-     * the body's motion.
+     * Bumpers against the field: the true pose (which starts at 0, 0, 0) placed at the arena's
+     * start pose, pushed out of walls and elements, with contact impulses taken out of the motion.
      */
     private void collide(double inertia, double dt) {
         double c0 = Math.cos(arena.startHeading), s0 = Math.sin(arena.startHeading);
@@ -537,28 +475,25 @@ public final class SwervePhysicsSim {
 
     /**
      * Torque reaching the wheel from {@code motorTorque} at the motor side of the gearing: gears
-     * pass {@code gearEfficiency} of it while driving (and the wheel back-drives through the same
-     * loss), and bearings and seals take a constant drag against the wheel's turning.
+     * pass {@code gearEfficiency} of it (back-driving takes the same loss), and bearings take a
+     * constant drag.
      */
     private double gearOutput(double motorTorque, int i) {
         double w = wheelOmega[i];
         boolean driving = motorTorque * w >= 0;
         double t = driving ? motorTorque * gearEfficiency : motorTorque / gearEfficiency;
-        // Drag fades in over the first 0.5 rad/s so a wheel at rest does not chatter.
+        // Fades in over 0.5 rad/s so a wheel at rest does not chatter.
         return t - Math.max(-1, Math.min(1, w / 0.5)) * gearDrag;
     }
 
-    /** Robot turning inertia (kg m^2). */
     private double robotInertia() {
         double r2 = 0;
         for (int i = 0; i < mx.length; i++) {
             r2 += mx[i] * mx[i] + my[i] * my[i];
         }
-        // A box robot about as wide as its wheelbase: about 0.6 of mass times module radius^2.
         return inertiaFactor * robotMassKg * r2 / mx.length;
     }
 
-    /** One module's steering: motor current to motion. */
     private void stepSteer(int i, double dt, double groundSpeed, double tireLoadFriction) {
         double steerRatio = cfg.steerRatio();
         double steerMotorOmega = steerOmega[i] * steerRatio;
@@ -577,8 +512,8 @@ public final class SwervePhysicsSim {
         double steerTorque =
                 steerMotor.kT() * steerAmps * steerRatio - steerFriction * steerOmega[i];
         double steerJ = steerInertia + steerMotor.rotorInertia() * steerRatio * steerRatio;
-        // Turning a loaded tire in place scrubs the carpet: friction torque against the turn, much
-        // less once the wheel is rolling. It holds the module still if the motor cannot beat it.
+        // Turning a loaded tire in place scrubs the carpet, much less once rolling. It holds the
+        // module still if the motor cannot beat it.
         double scrub = tireLoadFriction * SCRUB_ARM / (1 + groundSpeed / 0.3);
         if (Math.abs(steerOmega[i]) < 1e-3 && Math.abs(steerTorque) <= scrub) {
             steerOmega[i] = 0;
@@ -588,16 +523,13 @@ public final class SwervePhysicsSim {
                             ? Math.signum(steerOmega[i])
                             : Math.signum(steerTorque);
             double next = steerOmega[i] + (steerTorque - dir * scrub) / steerJ * dt;
-            // Friction stops the turn; it never reverses it.
+            // Friction stops the turn, never reverses it.
             steerOmega[i] = Math.signum(next) == -dir && Math.abs(steerOmega[i]) >= 1e-3 ? 0 : next;
         }
         steerAngle[i] += steerOmega[i] * dt;
     }
 
-    /**
-     * The real wheel radius in the sim (m). Normally the configured one; set it different to test
-     * calibration, e.g. that the wheel-radius routine finds it.
-     */
+    /** The real wheel radius (m); set it off the configured one to test calibration. */
     public void setTrueWheelRadius(double meters) {
         trueWheelRadius = meters;
     }
@@ -616,17 +548,14 @@ public final class SwervePhysicsSim {
         return f != null && f.unpowered(device);
     }
 
-    // Loads as of the end of the last step, copied there so the main thread never sees one half
-    // written (Phoenix mode steps on another thread).
+    // Copied at the end of each step so the main thread never sees a half-written set (Phoenix
+    // mode steps on another thread).
     private final double[] loadLog;
     private final boolean[] liftLog;
     private final double[] loadSnapshot;
     private final boolean[] liftSnapshot;
 
-    /**
-     * Main thread: logs the true pose and odometry's error against it. Sim truth for judging
-     * odometry; robot logic must never read it.
-     */
+    /** Main thread: logs the true pose and odometry's error. Robot logic must not read it. */
     public void logTruth(double odometryX, double odometryY) {
         double x, y, truthH, z, roll, pitch;
         synchronized (loadSnapshot) {
@@ -637,10 +566,10 @@ public final class SwervePhysicsSim {
             y = truthSnapshot[1];
             truthH = truthSnapshot[2];
         }
-        // The robot's true pose in the sim, from where it started (as odometry counts).
+        // True pose from the start, as odometry counts.
         org.littletonrobotics.junction.Logger.recordOutput(
                 "Sim/TruthPose", new Pose2d(x, y, Rotation2d.fromRadians(truthH)));
-        // Odometry position error against truth (m).
+        // m
         org.littletonrobotics.junction.Logger.recordOutput(
                 "Sim/OdometryError", Math.hypot(odometryX - x, odometryY - y));
         synchronized (loadSnapshot) {
@@ -649,14 +578,14 @@ public final class SwervePhysicsSim {
         }
         if (arena != null) {
             double c0 = Math.cos(arena.startHeading), s0 = Math.sin(arena.startHeading);
-            // The robot's true pose on the field (field frame), for AdvantageScope's field view.
+            // Field frame.
             org.littletonrobotics.junction.Logger.recordOutput(
                     "Sim/FieldPose",
                     new Pose2d(
                             arena.startX + x * c0 - y * s0,
                             arena.startY + x * s0 + y * c0,
                             Rotation2d.fromRadians(arena.startHeading + truthH)));
-            // The robot's true pose on the field in 3D: height and tilt from the floor's bumps.
+            // Field frame, with height and tilt from the floor's bumps.
             org.littletonrobotics.junction.Logger.recordOutput(
                     "Sim/FieldPose3d",
                     new org.wpilib.math.geometry.Pose3d(
@@ -665,7 +594,7 @@ public final class SwervePhysicsSim {
                             z,
                             new org.wpilib.math.geometry.Rotation3d(
                                     roll, pitch, arena.startHeading + truthH)));
-            // Walls, field elements and robots the bumpers touched in the last physics step.
+            // Walls, elements and robots the bumpers touched in the last physics step.
             org.littletonrobotics.junction.Logger.recordOutput("Sim/Contacts", contacts);
             Pose2d[] others;
             synchronized (loadSnapshot) {
@@ -678,18 +607,17 @@ public final class SwervePhysicsSim {
                                     Rotation2d.fromRadians(otherSnapshot[3 * k + 2]));
                 }
             }
-            // The other robots on the field (field frame), for AdvantageScope's field view.
+            // Field frame.
             org.littletonrobotics.junction.Logger.recordOutput("Sim/OtherRobots", others);
         }
-        // Charge drawn from the sim battery so far by the drivetrain (Ah).
+        // Ah
         org.littletonrobotics.junction.Logger.recordOutput("Sim/BatteryChargeUsedAh", chargeUsedAh);
-        // Each wheel's load on the floor in the sim, FL FR BL BR (N): weight transfer.
+        // FL FR BL BR (N)
         org.littletonrobotics.junction.Logger.recordOutput("Sim/WheelLoads", loadLog);
-        // Wheels the sim has lifted off the floor (the robot is starting to tip).
         org.littletonrobotics.junction.Logger.recordOutput("Sim/WheelLifted", liftLog);
     }
 
-    /** Steer motor {@code i}'s stator current this step (A), after supply and battery limits. */
+    /** Steer motor {@code i}'s stator current this step (A), after limits. */
     double steerCurrent(int i) {
         return steerAmpsNow[i];
     }
@@ -712,8 +640,6 @@ public final class SwervePhysicsSim {
         return new double[] {vx, vy, omega};
     }
 
-    private final java.util.concurrent.atomic.AtomicLong steps =
-            new java.util.concurrent.atomic.AtomicLong();
     private volatile boolean running;
 
     /** Stops the physics thread (tests and replays that build more than one drivetrain). */
@@ -721,12 +647,7 @@ public final class SwervePhysicsSim {
         running = false;
     }
 
-    /** Physics steps taken since start, to check the step rate. */
-    public long steps() {
-        return steps.get();
-    }
-
-    /** The sim battery's voltage now (V), sagged under load. */
+    /** Sim battery voltage (V), sagged under load. */
     public double batteryVolts() {
         return batteryVolts;
     }
@@ -736,37 +657,10 @@ public final class SwervePhysicsSim {
         return driveAmps.clone();
     }
 
-    /** Puts the true robot at a pose (sim setup). */
-    public void resetTruth(double x, double y, double heading) {
-        lastAx = 0; // no acceleration carried across a reset
-        lastAy = 0;
-        truthX = x;
-        truthY = y;
-        truthHeading = heading;
-    }
-
-    /**
-     * The robot's true pose on the field (field frame): the arena's start pose plus the true motion
-     * since. Sim thread (the sim clock's), for simulated sensors such as cameras.
-     */
-    public Pose2d fieldPose() {
-        double sx = arena != null ? arena.startX : 0;
-        double sy = arena != null ? arena.startY : 0;
-        double sh = arena != null ? arena.startHeading : 0;
-        double c0 = Math.cos(sh), s0 = Math.sin(sh);
-        return new Pose2d(
-                sx + truthX * c0 - truthY * s0,
-                sy + truthX * s0 + truthY * c0,
-                Rotation2d.fromRadians(sh + truthHeading));
-    }
-
-    /**
-     * The robot's true pose on the field in 3D: {@link #fieldPose} raised and tilted by the floor
-     * under it (sim truth, for the cameras).
-     */
+    /** True field pose: the arena's start pose plus the true motion, raised by the floor tilt. */
     public org.wpilib.math.geometry.Pose3d fieldPose3d() {
         double x, y, h, z, roll, pitch;
-        // One snapshot, taken after the step's collisions: pose and tilt from the same step.
+        // One snapshot, so pose and tilt come from the same step.
         synchronized (loadSnapshot) {
             x = truthSnapshot[0];
             y = truthSnapshot[1];
@@ -789,13 +683,5 @@ public final class SwervePhysicsSim {
 
     public double truthX() {
         return truthX;
-    }
-
-    public double truthY() {
-        return truthY;
-    }
-
-    public double truthHeading() {
-        return truthHeading;
     }
 }

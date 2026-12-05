@@ -1,13 +1,12 @@
 package frc.spectrumLib.swerve;
 
 /**
- * Wheel-and-gyro odometry, sample by sample, without allocating. The same job as WPILib's {@code
- * SwerveDriveOdometry}, with three differences: it takes our 250 Hz samples directly, it uses the
- * gyro for heading while the gyro is good and the wheels' own estimate otherwise, and it reports
- * how much the modules disagree (a slip signal).
+ * Wheel-and-gyro odometry, sample by sample, without allocating. Unlike WPILib's {@code
+ * SwerveDriveOdometry} it takes our 250 Hz samples, uses the gyro for heading only while the gyro
+ * is good (the wheels' estimate otherwise), and reports module disagreement as a slip signal.
  *
- * <p>Pose is field frame: x, y (m), heading (rad, CCW). Main thread only; runs identically in
- * replay because it reads only logged samples.
+ * <p>Pose is field frame: x, y (m), heading (rad, CCW). Main thread only; reads only logged
+ * samples, so replay matches.
  *
  * <p>Index: {@link #resetPose} | {@link #update} | getters
  */
@@ -25,7 +24,7 @@ public final class SwerveOdometry {
     private final double[] vxm;
     private final double[] vym;
 
-    /** Whether each module's previous sample was fresh, and this sample's weights. */
+    // Whether each module's previous sample was fresh, and this sample's weights.
     private final boolean[] lastFresh;
 
     private final double[] used;
@@ -54,7 +53,6 @@ public final class SwerveOdometry {
         used = new double[n];
     }
 
-    /** Puts the robot at a pose; the next sample's yaw becomes this heading. */
     public void resetPose(double x, double y, double heading) {
         this.x = x;
         this.y = y;
@@ -66,14 +64,11 @@ public final class SwerveOdometry {
         }
     }
 
-    /** Advances the pose by one sample using every module. */
     public void update(SwerveSample s, boolean gyroGood) {
         update(s, gyroGood, null);
     }
 
     /**
-     * Advances the pose by one sample.
-     *
      * @param gyroGood use the sample's yaw for heading (Pigeon connected and the sample all-good)
      * @param weight per-module weight, 1 use and 0 leave out (dead drive, untrusted angle); null
      *     for all. With fewer than two usable modules, translation holds and only heading moves.
@@ -95,15 +90,14 @@ public final class SwerveOdometry {
         }
         for (int i = 0; i < n; i++) {
             double d = s.distance[i] - lastDistance[i];
-            // The wheel turned from one angle to the other over the sample: use the midpoint.
+            // Wheel turned during the sample: use the midpoint angle.
             double a = lastAngle[i] + SwerveMath.angleModulus(s.angle[i] - lastAngle[i]) / 2.0;
             dx[i] = d * Math.cos(a);
             dy[i] = d * Math.sin(a);
             lastDistance[i] = s.distance[i];
             lastAngle[i] = s.angle[i];
-            // A module's travel counts only between two fresh samples: the first fresh one after a
-            // dropout carries everything it moved while unheard, all in one sample, so it only
-            // re-primes the module.
+            // Travel counts only between two fresh samples: the first one after a dropout carries
+            // everything moved while unheard, so it only re-primes the module.
             boolean fresh = s.moduleOk[i];
             used[i] = fresh && lastFresh[i] ? (weight == null ? 1.0 : weight[i]) : 0.0;
             lastFresh[i] = fresh;
@@ -115,9 +109,8 @@ public final class SwerveOdometry {
             modulesUsed += weight[i] > 0 ? 1 : 0;
         }
         if (Double.isNaN(slip) && !gyroGood) {
-            // Nothing trustworthy moved us this sample: hold the pose. Take any yaw change as no
-            // turn, so a jump here (everything rebooting at once) does not move the heading when
-            // the gyro is good again.
+            // Hold the pose. Count any yaw change as no turn, so a jump here (everything
+            // rebooting) does not move the heading when the gyro returns.
             yawOffset -= SwerveMath.angleModulus(s.yaw - lastYaw);
             lastYaw = s.yaw;
             usedGyro = false;
@@ -130,12 +123,10 @@ public final class SwerveOdometry {
             dTheta = SwerveMath.angleModulus(s.yaw - lastYaw);
         } else {
             dTheta = twist[2];
-            // Keep the gyro offset following the wheels, so heading does not jump when the gyro
-            // comes back.
+            // Offset follows the wheels, so heading does not jump when the gyro returns.
             yawOffset += twist[2] - SwerveMath.angleModulus(s.yaw - lastYaw);
         }
-        // Measured chassis velocity straight from the wheels' measured speeds (no differencing of
-        // timestamps, which jitter), with the gyro's yaw rate when it is good.
+        // From measured wheel speeds, not differenced timestamps (they jitter).
         for (int i = 0; i < n; i++) {
             vxm[i] = s.velocity[i] * Math.cos(s.angle[i]);
             vym[i] = s.velocity[i] * Math.sin(s.angle[i]);
@@ -145,7 +136,7 @@ public final class SwerveOdometry {
             robotVelocity[2] = s.angularVelocityZWorld;
         }
         lastYaw = s.yaw;
-        // Integrate the robot-frame twist along an arc (Pose2d.exp), then rotate into the field.
+        // Pose2d.exp: integrate the robot-frame twist along an arc, then rotate to the field.
         double sin = Math.sin(dTheta);
         double cos = Math.cos(dTheta);
         double sinOver, oneMinusCosOver;
@@ -188,10 +179,7 @@ public final class SwerveOdometry {
         return slip;
     }
 
-    /**
-     * Each module's disagreement with the fitted motion over the last sample (m): a module that
-     * keeps disagreeing is slipping or bad. Includes modules left out of the fit.
-     */
+    /** Each module's disagreement with the fitted motion (m), including modules left out. */
     public double[] moduleSlip() {
         return residual;
     }
@@ -201,12 +189,10 @@ public final class SwerveOdometry {
         return robotVelocity;
     }
 
-    /** Modules used in the last sample's fit. */
     public int modulesUsed() {
         return modulesUsed;
     }
 
-    /** Whether the last sample's heading came from the gyro. */
     public boolean usedGyro() {
         return usedGyro;
     }

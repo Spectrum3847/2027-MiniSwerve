@@ -1,14 +1,11 @@
 package frc.spectrumLib.leds;
 
 /**
- * The SpectrumShine board's animations, with the ids its firmware uses (SpectrumShine repo, {@code
- * firmware/src/anim.h}; the order there is the wire format, so add new ones at the end in both
- * places). The first ten match the CTRE CANdle's set.
+ * The SpectrumShine board's animations, with the ids its firmware uses ({@code firmware/src/anim.h}
+ * in the SpectrumShine repo; the order is the wire format, so add new ones at the end of both).
  */
 public enum ShineAnimation {
-    /** The slot draws nothing. */
     OFF(0),
-    /** Color 1. */
     SOLID(1),
     /** Color 1 wipes on, then off, along the range. */
     COLOR_FLOW(2),
@@ -16,7 +13,6 @@ public enum ShineAnimation {
     FIRE(3),
     /** A color 1 eye bouncing end to end; param is the eye size (0 = 2 LEDs each side). */
     LARSON(4),
-    /** Moving rainbow. */
     RAINBOW(5),
     /** The whole range fades through the hue wheel. */
     RGB_FADE(6),
@@ -58,7 +54,6 @@ public enum ShineAnimation {
     /** Color 1 sweeps in from both ends to the middle over color 2. */
     CONVERGE(23);
 
-    /** The id on the wire. */
     public final int id;
 
     ShineAnimation(int id) {

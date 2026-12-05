@@ -1,10 +1,9 @@
-"""Checks a sim script's log against what the robot must do in it ("Finish the match" as a test).
+"""Checks a sim script's log against what the robot must still do in it.
 
     python tools/sim_check.py <script> logs/<log>.wpilog
 
-Scripts: guards (our own code throwing, the swerve thread ending), driver (controller unplugged,
-Driver Station lost), red (red alliance, never re-zeroed), faults (devices failing; uses
-fault_summary.py). Exits 1 with the failed checks listed. tools/sim_check.sh runs them all.
+Scripts: guards, driver, red, faults. Exits 1 and lists the failed checks. tools/sim_check.sh
+runs them all.
 """
 
 import math
